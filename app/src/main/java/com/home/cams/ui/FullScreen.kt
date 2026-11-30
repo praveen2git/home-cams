@@ -151,8 +151,8 @@ fun FullScreen(
         if (detailsUp || ptz || status != null) {
             // The bars lie on top of the video, so the picture is not shrunk.
             StatusBar(Modifier.align(Alignment.TopCenter), overVideo = true, fullClock = false) {
-                Label("%02d".format(index + 1), size = 16, color = Accent, weight = FontWeight.Bold, mono = true, maxLines = 1)
-                Label(cam.name, size = 16, color = TextHigh, weight = FontWeight.SemiBold, maxLines = 1)
+                Label("%02d".format(index + 1), size = 16, color = Accent, weight = FontWeight.SemiBold, mono = true, maxLines = 1)
+                Label(cam.name, size = 16, color = TextHigh, weight = FontWeight.Medium, maxLines = 1)
                 // LIVE only while there is a picture. A dead camera must never look live.
                 when (camState) {
                     CamState.LIVE -> Badge("LIVE", BadgeKind.ACCENT)

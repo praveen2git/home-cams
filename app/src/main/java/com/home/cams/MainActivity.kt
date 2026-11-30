@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
     private fun ResolutionScreen(cams: List<Cam>) {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (cams.isNotEmpty()) first.requestFocus() }
-        Page("Settings › Camera resolution", "Pick a camera to check its resolution, stream details and options.") {
+        Page("Settings › Camera resolution", "Pick a camera to check its resolution, stream details and options") {
             if (cams.isEmpty()) MenuRow("No cameras yet", "Add one in Sources", opens = true) { screen = Screen.Sources }
             cams.forEachIndexed { i, cam ->
                 val mainUri = cam.liveUri(sub = false)

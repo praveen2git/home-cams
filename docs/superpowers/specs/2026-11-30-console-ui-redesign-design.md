@@ -45,7 +45,7 @@ drops its private colour list (`PanelTopFill`, `LiveBadgeFill` and the rest).
 | `Line` | `#262626` | lines between tiles and rows, bar borders |
 | `TextHigh` | `#E5E5E5` | main text |
 | `TextMid` | `#A3A3A3` | quiet text, values |
-| `TextLow` | `#6B7280` | hints, ruler labels |
+| `TextLow` | `#737373` | hints, ruler labels |
 | `Accent` | from the Focus color setting (default blue `#3B82F6`) | focus, tile numbers, LIVE and PLAYBACK |
 | `Warn` | `#F59E0B` | PAUSED, PTZ, warnings |
 | `Danger` | `#EF4444` | errors, NO SIGNAL, NO RECORDING |
@@ -110,7 +110,7 @@ Everything else uses the system font.
 - **`MenuRow`** and **`TextRow`** keep their parameters and behaviour. New look:
   full-width row, 1 px line under it, green left edge plus lit background and
   green value when focused, "›" when the row opens another page.
-- **`SectionHeader(text)`** - small grey capitals above a group of rows.
+- **`SectionHeader(text)`** - a small grey sentence-case heading above a group of rows.
 - **`Page`** keeps its job but draws `StatusBar` and `KeyBar` around the rows
   and shows its status line at the top in green, amber or red.
 

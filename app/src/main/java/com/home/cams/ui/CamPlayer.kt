@@ -424,7 +424,7 @@ enum class CamState { CONNECTING, LIVE, FAILED }
 private fun Notice(modifier: Modifier, title: String, color: Color, reason: String) {
     Box(modifier.background(VideoBlack), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(12.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-            Label(title, size = 14, color = color, weight = FontWeight.Bold, align = TextAlign.Center)
+            Label(title, size = 14, color = color, weight = FontWeight.SemiBold, align = TextAlign.Center)
             Label(reason, size = 12, align = TextAlign.Center)
         }
     }
@@ -562,7 +562,7 @@ fun CamPlayer(
         when (state) {
             CamState.LIVE -> {}
             // Still text: a ticking one on every waiting tile costs a cheap TV for nothing.
-            CamState.CONNECTING -> Label("Connecting...", Modifier.background(Scrim).padding(horizontal = 10.dp, vertical = 5.dp), size = 13)
+            CamState.CONNECTING -> Label("Connecting...", Modifier.background(Scrim).padding(horizontal = 8.dp, vertical = 4.dp), size = 13)
             CamState.FAILED -> Notice(Modifier, errorTitle, Danger, error.orEmpty())
         }
     }

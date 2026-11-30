@@ -140,8 +140,8 @@ fun PlaybackTab(cams: List<Cam>, onTab: (Tab) -> Unit, onOpen: (Int) -> Unit) {
     LaunchedEffect(Unit) { first.requestFocus() }
     Page(
         "Playback",
-        if (list.isEmpty()) "No camera here has recordings. Playback needs an NVR that supports it. Add one in Settings > Sources."
-        else "Pick a camera to play recordings and choose a date or time.",
+        if (list.isEmpty()) "No camera here has recordings. Playback needs an NVR that supports it. Add one in Settings › Sources."
+        else "Pick a camera to play recordings and choose a date or time",
         tab = Tab.PLAYBACK,
         // With no camera to focus, the remote starts on the tabs.
         tabFocus = first.takeIf { list.isEmpty() },
@@ -384,8 +384,8 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (showInfo) {
-                            Label("%02d".format(number), size = 14, color = Accent, weight = FontWeight.Bold, mono = true)
-                            Label(cam.name, size = 14, color = TextHigh, weight = FontWeight.SemiBold)
+                            Label("%02d".format(number), size = 14, color = Accent, weight = FontWeight.SemiBold, mono = true)
+                            Label(cam.name, size = 14, color = TextHigh, weight = FontWeight.Medium)
                         }
                         when {
                             paused -> Badge("PAUSED", BadgeKind.WARN)
@@ -405,7 +405,7 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
                         .fillMaxWidth()
                         .background(Panel)
                         .drawBehind { drawRect(Line, size = Size(size.width, 1.dp.toPx())) }
-                        .padding(horizontal = SafeX, vertical = 10.dp),
+                        .padding(horizontal = SafeX, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val maxMin = maxMinuteForDay(today, draftDay, now)
@@ -425,7 +425,7 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
 
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         QUICK_CONTROLS.forEachIndexed { idx, item ->
@@ -482,8 +482,8 @@ private fun DateBox(text: String, focused: Boolean, canOlder: Boolean, canNewer:
     Row(
         Modifier
             .border(if (focused) 2.dp else 1.dp, if (focused) Accent else Line)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Label(
@@ -506,7 +506,7 @@ private fun TransportButton(text: String, focused: Boolean, big: Boolean, onClic
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .background(if (big) Color(Theme.focus.badgeFill) else Color.Transparent)
             .border(if (focused) 2.dp else 1.dp, if (focused) Accent else Line)
-            .padding(horizontal = if (big) 26.dp else 14.dp, vertical = if (big) 8.dp else 6.dp),
+            .padding(horizontal = if (big) 24.dp else 16.dp, vertical = if (big) 8.dp else 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Label(
@@ -562,7 +562,7 @@ private fun Ruler(
             Label(
                 "%02d:%02d".format(draftMinute / 60, draftMinute % 60),
                 Modifier.offset { IntOffset(flagX, 0) }.width(flagWidth).background(accent).padding(vertical = 1.dp),
-                size = 11, color = Color.Black, weight = FontWeight.Bold, align = TextAlign.Center, mono = true
+                size = 11, color = Color.Black, weight = FontWeight.SemiBold, align = TextAlign.Center, mono = true
             )
 
             // The band, the ticks and both lines in one draw call, not one box per tick.

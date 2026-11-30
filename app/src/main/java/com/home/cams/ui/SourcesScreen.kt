@@ -60,7 +60,7 @@ fun SourcesScreen(store: ConfigStore, onvif: OnvifClient, onEdit: (Source?) -> U
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
 
-    Page("Settings › Sources", status ?: "Logins stay on this TV.", statusColor = if (status == null) TextMid else statusColor) {
+    Page("Settings › Sources", status ?: "Logins stay on this TV", statusColor = if (status == null) TextMid else statusColor) {
         MenuRow("Add an NVR or a camera", "Press OK", Modifier.focusRequester(first), opens = true) { onEdit(null) }
         MenuRow("Find ONVIF cameras", if (searching) "Searching..." else "Press OK") {
             if (searching) return@MenuRow

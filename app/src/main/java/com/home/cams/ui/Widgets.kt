@@ -68,7 +68,7 @@ val PanelOverVideo = Color(0xD1111111)
 val Line = Color(0xFF262626)
 val TextHigh = Color(0xFFE5E5E5)
 val TextMid = Color(0xFFA3A3A3)
-val TextLow = Color(0xFF6B7280)
+val TextLow = Color(0xFF737373)
 val Warn = Color(0xFFF59E0B)
 val Danger = Color(0xFFEF4444)
 val Scrim = Color(0x8C000000)
@@ -202,8 +202,8 @@ private fun TabBar(current: Tab, marked: Tab?, focus: FocusRequester?, onTab: ((
                     .clickable(remember { MutableInteractionSource() }, indication = null) { onTab(tab) }
             }
             Row(
-                m.border(2.dp, if (on) Accent else Color.Transparent).padding(horizontal = 10.dp, vertical = 3.dp),
-                Arrangement.spacedBy(6.dp),
+                m.border(2.dp, if (on) Accent else Color.Transparent).padding(horizontal = 12.dp, vertical = 4.dp),
+                Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically
             ) {
                 Box(Modifier.size(8.dp).background(if (tab == current) Accent else Color.Transparent))
@@ -235,11 +235,11 @@ fun KeyBar(
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically
     ) {
-        Row(Modifier.weight(1f).clipToBounds(), Arrangement.spacedBy(14.dp, Alignment.End), Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clipToBounds(), Arrangement.spacedBy(16.dp, Alignment.End), Alignment.CenterVertically) {
             keys.forEach { (key, text) ->
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(
-                        key, Modifier.border(1.dp, Line).padding(horizontal = 5.dp, vertical = 1.dp),
+                        key, Modifier.border(1.dp, Line).padding(horizontal = 4.dp, vertical = 2.dp),
                         size = 11, color = TextHigh, mono = true, maxLines = 1
                     )
                     Label(text, size = 12, maxLines = 1)
@@ -262,8 +262,8 @@ fun Badge(text: String, kind: BadgeKind, modifier: Modifier = Modifier) {
         BadgeKind.GREY -> Line to TextMid
     }
     Label(
-        text, modifier.background(fill).padding(horizontal = 6.dp, vertical = 1.dp),
-        size = 11, color = ink, weight = FontWeight.Bold, maxLines = 1
+        text, modifier.background(fill).padding(horizontal = 8.dp, vertical = 2.dp),
+        size = 11, color = ink, weight = FontWeight.SemiBold, maxLines = 1
     )
 }
 
@@ -271,11 +271,11 @@ fun Badge(text: String, kind: BadgeKind, modifier: Modifier = Modifier) {
 @Composable
 fun TileLabel(number: Int, name: String, modifier: Modifier = Modifier) {
     Row(
-        modifier.background(Scrim).padding(horizontal = 6.dp, vertical = 2.dp),
-        Arrangement.spacedBy(6.dp),
+        modifier.background(Scrim).padding(horizontal = 8.dp, vertical = 2.dp),
+        Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically
     ) {
-        Label("%02d".format(number), size = 12, color = Accent, weight = FontWeight.Bold, mono = true, maxLines = 1)
+        Label("%02d".format(number), size = 12, color = Accent, weight = FontWeight.SemiBold, mono = true, maxLines = 1)
         Label(name, size = 12, color = TextHigh, maxLines = 1)
     }
 }
@@ -297,19 +297,19 @@ fun Page(
     Column(Modifier.fillMaxSize().background(Background)) {
         StatusBar(title, tab = tab, tabFocus = tabFocus, onTab = onTab)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = SafeX).verticalScroll(rememberScrollState())) {
-            if (status != null) Label(status, Modifier.padding(horizontal = 20.dp, vertical = 10.dp), size = 14, color = statusColor)
+            if (status != null) Label(status, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), size = 14, color = statusColor)
             content()
         }
         KeyBar(listOf(KEY_UP_DOWN to "Move", "OK" to "Select", "Back" to "Back"))
     }
 }
 
-/** Small grey capitals above a group of rows. */
+/** A small grey heading above a group of rows. */
 @Composable
 fun SectionHeader(text: String) {
     Label(
-        text.uppercase(), Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
-        size = 11, color = TextLow, weight = FontWeight.SemiBold
+        text, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+        size = 12, color = TextLow, weight = FontWeight.Medium
     )
 }
 
@@ -321,7 +321,7 @@ private fun Modifier.consoleRow(focused: Boolean, accent: Color, fill: Color) = 
         drawRect(Line, Offset(0f, size.height - h), Size(size.width, h))
         if (focused) drawRect(accent, size = Size(3.dp.toPx(), size.height))
     }
-    .padding(horizontal = 20.dp, vertical = 11.dp)
+    .padding(horizontal = 20.dp, vertical = 12.dp)
 
 /** One row of a page. OK on the remote presses it. [opens] marks a row that leads to another page. */
 @Composable
@@ -345,9 +345,9 @@ fun MenuRow(label: String, value: String = "", modifier: Modifier = Modifier, op
 /** The grey heading line of a table. [weights] are the column widths, the same as in its [TableRow]s. */
 @Composable
 fun TableHeader(cells: List<String>, weights: List<Float>) {
-    Row(Modifier.fillMaxWidth().lineBelow().padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxWidth().lineBelow().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(16.dp)) {
         cells.forEachIndexed { i, cell ->
-            Label(cell.uppercase(), Modifier.weight(weights[i]), size = 11, color = TextLow, weight = FontWeight.SemiBold, maxLines = 1)
+            Label(cell, Modifier.weight(weights[i]), size = 12, color = TextLow, weight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
@@ -432,7 +432,7 @@ fun TextRow(
                 .fillMaxWidth()
                 .focusRequester(fieldFocus)
                 .border(2.dp, Accent)
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         )
     }
 }
