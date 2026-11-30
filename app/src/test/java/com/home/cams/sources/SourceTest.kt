@@ -130,15 +130,4 @@ class SourceTest {
         assertEquals(0, wall.move(-100).selected)
         assertEquals(Wall(0, 4), Wall(0, 4).move(1))
     }
-
-    @Test
-    fun wall_onLastRow() {
-        assertFalse(Wall(12, 9, 0).onLastRow) // page 1 of a 3 x 3 wall: Down pages on
-        assertFalse(Wall(12, 9, 8).onLastRow)
-        assertTrue(Wall(12, 9, 9).onLastRow) // the row with the last camera
-        assertTrue(Wall(12, 9, 11).onLastRow)
-        assertFalse(Wall(5, 4, 3).onLastRow)
-        assertTrue(Wall(5, 4, 4).onLastRow)
-        assertTrue(Wall(0, 4, 0).onLastRow) // no cameras: Down goes to the tabs
-    }
 }

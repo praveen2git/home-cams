@@ -29,8 +29,8 @@ private const val HARDWARE_TILES = 2
 
 /**
  * The camera wall. Each tile plays the sub stream, unless the viewer picked "Large" for that camera. Only the tiles on the current page have a
- * player, so the live tile cap holds. Arrow keys move the selection and page through the cameras. Down from the last row of cameras reaches
- * the tabs in the key bar.
+ * player, so the live tile cap holds. Arrow keys move the selection and page through the cameras. Up from the top row reaches
+ * the tabs in the top bar.
  */
 @Composable
 fun WallScreen(
@@ -51,7 +51,7 @@ fun WallScreen(
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> marked = Tab.entries[(tab.ordinal - 1).coerceAtLeast(0)]
                 KeyEvent.KEYCODE_DPAD_RIGHT -> marked = Tab.entries[(tab.ordinal + 1).coerceAtMost(Tab.entries.size - 1)]
-                KeyEvent.KEYCODE_DPAD_UP -> marked = null
+                KeyEvent.KEYCODE_DPAD_DOWN -> marked = null
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                     if (tab == Tab.LIVE) marked = null else onTab(tab)
                 else -> return@KeyBox false
@@ -61,9 +61,8 @@ fun WallScreen(
         when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> onSelect(wall.move(-1).selected)
             KeyEvent.KEYCODE_DPAD_RIGHT -> onSelect(wall.move(1).selected)
-            KeyEvent.KEYCODE_DPAD_UP -> onSelect(wall.move(-wall.columns).selected)
-            // Down pages on while there are cameras below. Only the last row hands the remote to the tabs.
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (wall.onLastRow) marked = Tab.LIVE else onSelect(wall.move(wall.columns).selected)
+            KeyEvent.KEYCODE_DPAD_UP -> if (wall.onTopRow) marked = Tab.LIVE else onSelect(wall.move(-wall.columns).selected)
+            KeyEvent.KEYCODE_DPAD_DOWN -> onSelect(wall.move(wall.columns).selected)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (cams.isEmpty()) onTab(Tab.SETTINGS) else onOpen()
             KeyEvent.KEYCODE_MENU -> onTab(Tab.SETTINGS)
@@ -74,7 +73,8 @@ fun WallScreen(
         Column(Modifier.fillMaxSize()) {
             StatusBar(
                 "Live view",
-                "Page ${wall.page} of ${wall.pages} · ${cams.size} cameras".takeIf { cams.isNotEmpty() }
+                "Page ${wall.page} of ${wall.pages} · ${cams.size} cameras".takeIf { cams.isNotEmpty() },
+                tab = Tab.LIVE, marked = marked
             )
             if (cams.isEmpty()) {
                 Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -106,7 +106,7 @@ fun WallScreen(
             }
             KeyBar(
                 listOf(KEY_ARROWS to "Move", "OK" to if (cams.isEmpty()) "Settings" else "Full screen", "Menu" to "Settings"),
-                tab = Tab.LIVE, marked = marked, message = note
+                message = note
             )
         }
     }

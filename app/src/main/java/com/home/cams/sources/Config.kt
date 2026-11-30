@@ -43,8 +43,6 @@ data class Wall(val count: Int, val layout: Int, val selected: Int = 0) {
     val pageStart get() = selected / layout * layout
     val visible get() = pageStart until minOf(pageStart + layout, count)
     val onTopRow get() = selected - pageStart < columns
-    /** On the row that holds the last camera of the whole list. Down from here has nowhere to page to. */
-    val onLastRow get() = count == 0 || selected / columns == (count - 1) / columns
     val page get() = selected / layout + 1
     val pages get() = (count + layout - 1) / layout
     fun move(delta: Int) = if (count == 0) this else copy(selected = (selected + delta).coerceIn(0, count - 1))

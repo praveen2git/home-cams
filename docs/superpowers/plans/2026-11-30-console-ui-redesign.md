@@ -12,6 +12,8 @@
 
 ---
 
+> **Changed after the first build:** the tabs moved from the key bar to the top bar. Up from the wall's top row reaches them again. `Wall.onLastRow` and its test were removed. Read every mention of them below with that in mind. The spec is up to date.
+
 ## Shared names (used by every later task)
 
 Defined in Task 1 and Task 2. Later tasks must use exactly these.

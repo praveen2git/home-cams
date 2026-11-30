@@ -93,14 +93,14 @@ Everything else uses the system font.
 
 - **`StatusBar(title, middle, clock)`** - the top bar. Title on the left (can
   hold a trail like "Settings › Sources"), optional middle text, clock on the
-  right. Solid `Panel` on pages, about 82% opaque over video.
+  right. On the three main pages the tabs take the title's place (current tab
+  has a green square, the tab under the remote has a green frame). Solid
+  `Panel` on pages, about 82% opaque over video.
 - **`Clock(full: Boolean)`** - date and time, or time only, ticking once a
   second. Only the top bar uses it.
-- **`KeyBar(tabs, keys, message)`** - the bottom bar. Tabs on the left on the
-  three main pages (current tab has a green square, the tab under the remote
-  has a green frame). Key hints on the right, each key drawn in a small box.
-  An optional message at the right end, amber or red. When space runs out the
-  key hints are cut first, never the tabs or the message.
+- **`KeyBar(keys, message)`** - the bottom bar. Key hints on the right, each
+  key drawn in a small box. An optional message at the right end, amber or
+  red. When space runs out the key hints are cut first, never the message.
 - **`Badge(text, kind)`** - LIVE, CONNECTING, NO SIGNAL, PLAYBACK, PAUSED,
   NO RECORDING, LOADING, PTZ.
 - **`TableRow(cells, weights)`** - a focusable row with several columns, in the
@@ -127,12 +127,9 @@ Everything else uses the system font.
 - The "Update is ready in Settings" note shows as the key bar message.
 - No per-tile clock, no REC mark and no "online" count (the app cannot know
   these for cameras off the current page or the NVR's recording state).
-- `KeyBar` holds the tabs. **Key change:** Down from the last row of cameras
-  (the row that holds the last camera in the list) moves the remote onto the
-  tabs. It was Up from the top row. On every other row Down still moves down
-  and pages to the next page, as today. Up from the tabs comes back.
-  Left/Right move along the tabs, OK opens one. Menu still opens Settings.
-  `Wall` gets an `onLastRow` helper with a unit test.
+- The top bar holds the tabs. Up from the top row moves the remote onto them
+  and Down comes back, as before the redesign. Left/Right move along the tabs,
+  OK opens one. Down pages to the next page. Menu still opens Settings.
 - No cameras: centred "No cameras yet" and the hint to press OK.
 
 ## Full screen
@@ -197,7 +194,7 @@ order (see the key change below):
 ## Settings and list pages
 
 - Same frame: `StatusBar` on top, `KeyBar` at the bottom. Tabs only on the three
-  main pages. Sub-pages show a trail in the title ("Settings › Sources").
+  main pages, in the top bar. Sub-pages show a trail in the title ("Settings › Sources").
 - **Settings** is grouped under `SectionHeader`s: Cameras (Sources, Camera
   resolution), Display (Live tile cap, Wall layout, Screen details, Focus
   color), System (App update). Same rows and actions, plus the new Focus color
@@ -208,17 +205,15 @@ order (see the key change below):
 - **Edit source, Camera resolution, Camera details**: same rows in the new row
   style. The text box while typing has a green frame and the mono font.
 - The top bar and key bar stay fixed. Only the rows between them scroll.
-- **Key change:** on Settings and the Playback tab the tabs are in the key bar,
-  so Down from the last row reaches them (it was Up from the first row). A
-  Playback tab with no cameras still starts on the tabs.
+- On Settings and the Playback tab the tabs are in the top bar, so Up from the
+  first row reaches them. A Playback tab with no cameras starts on the tabs.
 - Row order and what each row does do not change.
 
 ## Files
 
-- `sources/Config.kt` - `FocusColor` enum, `focusColor` field, save and load,
-  `Wall.onLastRow`.
+- `sources/Config.kt` - `FocusColor` enum, `focusColor` field, save and load.
 - `ui/Widgets.kt` - colours, `Theme.focus`, shared parts.
-- `ui/WallScreen.kt` - tiles, labels, tabs in the key bar, new Down-to-tabs key.
+- `ui/WallScreen.kt` - tiles, labels, tabs in the top bar.
 - `ui/CamPlayer.kt` - restyle the error, "Connecting..." and missing-login views,
   error heading parameter, `onState` callback.
 - `ui/FullScreen.kt` - bars, badges, PTZ frame.
@@ -230,10 +225,10 @@ order (see the key change below):
 
 - `./gradlew testDebugUnitTest assembleRelease` must pass. Existing playback
   time tests stay. Add a test for any new pure helper (for example the date
-  box's day step and clamp, and `Wall.onLastRow`). The config round-trip test
+  box's day step and clamp). The config round-trip test
   covers `focusColor`, and an unknown name loads as Blue.
 - Walk the app on a TV emulator: wall (3 x 3 with a failed camera, Down pages
-  to page 2, Down from the last row reaches the tabs), full screen (normal, PTZ, Screen details Hidden), playback (all three
+  to page 2, Up from the top row reaches the tabs), full screen (normal, PTZ, Screen details Hidden), playback (all three
   dock rows, dock hidden), Settings (cycle Focus color and check the wall,
   full screen and playback follow it), Sources, Edit source. Ask before installing
   on a real TV.

@@ -161,11 +161,22 @@ fun StatusBar(
     }
 }
 
-/** The top bar of a page: a title, which can hold a trail, and a quiet text after it. */
+/**
+ * The top bar of a page: a title, which can hold a trail, and a quiet text after it.
+ * A main page passes its [tab], and the tabs then take the title's place.
+ */
 @Composable
-fun StatusBar(title: String, middle: String? = null) {
+fun StatusBar(
+    title: String,
+    middle: String? = null,
+    tab: Tab? = null,
+    marked: Tab? = null,
+    tabFocus: FocusRequester? = null,
+    onTab: ((Tab) -> Unit)? = null
+) {
     StatusBar {
-        Label(title, size = 18, color = TextHigh, weight = FontWeight.SemiBold, maxLines = 1)
+        if (tab != null) TabBar(tab, marked, tabFocus, onTab)
+        else Label(title, size = 18, color = TextHigh, weight = FontWeight.SemiBold, maxLines = 1)
         Label(middle.orEmpty(), Modifier.weight(1f).padding(start = 12.dp), size = 14, maxLines = 1)
     }
 }
@@ -174,7 +185,7 @@ fun StatusBar(title: String, middle: String? = null) {
 enum class Tab(val label: String) { LIVE("Live"), PLAYBACK("Playback"), SETTINGS("Settings") }
 
 /**
- * The tabs inside the key bar. With [onTab] the tabs take focus and OK opens one.
+ * The tabs inside the top bar. With [onTab] the tabs take focus and OK opens one.
  * Without it the screen handles the keys itself and shows where the remote is through [marked].
  * [focus] goes on the current tab, for a page that has no row to focus.
  */
@@ -195,9 +206,9 @@ private fun TabBar(current: Tab, marked: Tab?, focus: FocusRequester?, onTab: ((
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically
             ) {
-                Box(Modifier.size(7.dp).background(if (tab == current) Accent else Color.Transparent))
+                Box(Modifier.size(8.dp).background(if (tab == current) Accent else Color.Transparent))
                 Label(
-                    tab.label, size = 13, maxLines = 1,
+                    tab.label, size = 16, maxLines = 1,
                     color = if (tab == current) TextHigh else TextMid,
                     weight = if (tab == current) FontWeight.SemiBold else FontWeight.Normal
                 )
@@ -207,17 +218,13 @@ private fun TabBar(current: Tab, marked: Tab?, focus: FocusRequester?, onTab: ((
 }
 
 /**
- * The bottom bar. A main page passes its [tab] to show the tabs on the left. [keys] are key hints, each a key name
- * and what it does. When space runs out the hints are cut first, never the tabs or the [message].
+ * The bottom bar. [keys] are key hints, each a key name and what it does.
+ * When space runs out the hints are cut first, never the [message].
  */
 @Composable
 fun KeyBar(
     keys: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
-    tab: Tab? = null,
-    marked: Tab? = null,
-    tabFocus: FocusRequester? = null,
-    onTab: ((Tab) -> Unit)? = null,
     message: String? = null,
     messageColor: Color = Warn,
     overVideo: Boolean = false
@@ -228,7 +235,6 @@ fun KeyBar(
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically
     ) {
-        if (tab != null) TabBar(tab, marked, tabFocus, onTab)
         Row(Modifier.weight(1f).clipToBounds(), Arrangement.spacedBy(14.dp, Alignment.End), Alignment.CenterVertically) {
             keys.forEach { (key, text) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -276,7 +282,7 @@ fun TileLabel(number: Int, name: String, modifier: Modifier = Modifier) {
 
 /**
  * A page of rows between the top bar and the key bar. The bars stay put and only the rows scroll.
- * A main page passes its [tab] to show the tabs in the key bar.
+ * A main page passes its [tab] to show the tabs in the top bar.
  */
 @Composable
 fun Page(
@@ -289,15 +295,12 @@ fun Page(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.fillMaxSize().background(Background)) {
-        StatusBar(title)
+        StatusBar(title, tab = tab, tabFocus = tabFocus, onTab = onTab)
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = SafeX).verticalScroll(rememberScrollState())) {
             if (status != null) Label(status, Modifier.padding(horizontal = 20.dp, vertical = 10.dp), size = 14, color = statusColor)
             content()
         }
-        KeyBar(
-            listOf(KEY_UP_DOWN to "Move", "OK" to "Select", "Back" to "Back"),
-            tab = tab, tabFocus = tabFocus, onTab = onTab
-        )
+        KeyBar(listOf(KEY_UP_DOWN to "Move", "OK" to "Select", "Back" to "Back"))
     }
 }
 
