@@ -11,14 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -32,9 +30,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEvent
@@ -42,6 +44,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,17 +52,46 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.home.cams.sources.FocusColor
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
-val Background = Color(0xFF0D1117)
-val TextHigh = Color(0xFFFFFFFF)
-val TextMid = Color(0xA8FFFFFF)
-val TextLow = Color(0x73FFFFFF)
-val Accent = Color(0xFF38BDF8)
+val VideoBlack = Color(0xFF000000)
+val Background = Color(0xFF0A0A0A)
+val Panel = Color(0xFF111111)
+/** [Panel] at 82%, for a bar that lies on top of video. */
+val PanelOverVideo = Color(0xD1111111)
+val Line = Color(0xFF262626)
+val TextHigh = Color(0xFFE5E5E5)
+val TextMid = Color(0xFFA3A3A3)
+val TextLow = Color(0xFF6B7280)
+val Warn = Color(0xFFF59E0B)
+val Danger = Color(0xFFEF4444)
 val Scrim = Color(0x8C000000)
-private val RowFill = Color(0x0CFFFFFF)
-private val RowFillFocused = Color(0x18FFFFFF)
+
+/** TV overscan: text and buttons stay this far from the screen edges. */
+val SafeX = 48.dp
+val SafeY = 27.dp
+
+/** The focus colour picked in Settings. Every screen reads it, so a change shows at once. */
+object Theme {
+    var focus by mutableStateOf(FocusColor.BLUE)
+}
+
+val Accent: Color get() = Color(Theme.focus.accent)
+
+// U+FE0E keeps the side triangles as plain text. Without it some TVs draw them as colour emoji.
+const val KEY_LEFT = "◀︎"
+const val KEY_RIGHT = "▶︎"
+const val KEY_UP_DOWN = "▲▼"
+const val KEY_ARROWS = "$KEY_LEFT$KEY_UP_DOWN$KEY_RIGHT"
+
+private val CLOCK_FULL = DateTimeFormatter.ofPattern("EEE d MMM yyyy  HH:mm:ss")
+private val CLOCK_TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 @Composable
 fun Label(
@@ -68,9 +100,18 @@ fun Label(
     size: Int = 16,
     color: Color = TextMid,
     weight: FontWeight = FontWeight.Normal,
-    align: TextAlign = TextAlign.Start
+    align: TextAlign = TextAlign.Start,
+    mono: Boolean = false,
+    maxLines: Int = Int.MAX_VALUE
 ) {
-    BasicText(text, modifier, TextStyle(color = color, fontSize = size.sp, fontWeight = weight, textAlign = align))
+    BasicText(
+        text, modifier,
+        TextStyle(
+            color = color, fontSize = size.sp, fontWeight = weight, textAlign = align,
+            fontFamily = if (mono) FontFamily.Monospace else null
+        ),
+        overflow = TextOverflow.Ellipsis, softWrap = maxLines != 1, maxLines = maxLines
+    )
 }
 
 /** A full-screen box that takes the remote's keys. [onKey] returns true when it used the key. */
@@ -81,24 +122,65 @@ fun KeyBox(modifier: Modifier = Modifier, onKey: (KeyEvent) -> Boolean, content:
     Box(modifier.fillMaxSize().onPreviewKeyEvent(onKey).focusRequester(focus).focusable()) { content() }
 }
 
+private fun Modifier.lineBelow() = drawBehind {
+    val h = 1.dp.toPx()
+    drawRect(Line, Offset(0f, size.height - h), Size(size.width, h))
+}
+
+private fun Modifier.lineAbove() = drawBehind { drawRect(Line, size = Size(size.width, 1.dp.toPx())) }
+
+/** The date and time, or the time only. Only the top bar uses it, so one clock ticks at a time. */
+@Composable
+fun Clock(full: Boolean) {
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            now = LocalDateTime.now()
+        }
+    }
+    Label(now.format(if (full) CLOCK_FULL else CLOCK_TIME), size = 14, color = TextHigh, mono = true, maxLines = 1)
+}
+
+/** The top bar: [content] on the left, the clock on the right. [overVideo] makes it see-through. */
+@Composable
+fun StatusBar(
+    modifier: Modifier = Modifier,
+    overVideo: Boolean = false,
+    fullClock: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier.fillMaxWidth().background(if (overVideo) PanelOverVideo else Panel).lineBelow()
+            .padding(start = SafeX, end = SafeX, top = SafeY, bottom = 8.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically
+    ) {
+        content()
+        Clock(fullClock)
+    }
+}
+
+/** The top bar of a page: a title, which can hold a trail, and a quiet text after it. */
+@Composable
+fun StatusBar(title: String, middle: String? = null) {
+    StatusBar {
+        Label(title, size = 18, color = TextHigh, weight = FontWeight.SemiBold, maxLines = 1)
+        Label(middle.orEmpty(), Modifier.weight(1f).padding(start = 12.dp), size = 14, maxLines = 1)
+    }
+}
+
 /** The three top-level places. */
 enum class Tab(val label: String) { LIVE("Live"), PLAYBACK("Playback"), SETTINGS("Settings") }
 
 /**
- * The tab strip on top of every top-level screen. With [onTab] the tabs take focus and OK opens one.
+ * The tabs inside the key bar. With [onTab] the tabs take focus and OK opens one.
  * Without it the screen handles the keys itself and shows where the remote is through [marked].
  * [focus] goes on the current tab, for a page that has no row to focus.
  */
 @Composable
-fun TabBar(
-    current: Tab,
-    modifier: Modifier = Modifier,
-    marked: Tab? = null,
-    focus: FocusRequester? = null,
-    onTab: ((Tab) -> Unit)? = null
-) {
-    val shape = RoundedCornerShape(8.dp)
-    Row(modifier, Arrangement.spacedBy(8.dp)) {
+private fun TabBar(current: Tab, marked: Tab?, focus: FocusRequester?, onTab: ((Tab) -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Tab.entries.forEach { tab ->
             var focused by remember { mutableStateOf(false) }
             val on = focused || marked == tab
@@ -108,20 +190,94 @@ fun TabBar(
                 m = m.onFocusChanged { focused = it.isFocused }
                     .clickable(remember { MutableInteractionSource() }, indication = null) { onTab(tab) }
             }
-            Label(
-                tab.label,
-                m.background(if (on) RowFillFocused else Color.Transparent, shape)
-                    .border(2.dp, if (on) Accent else Color.Transparent, shape)
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                size = 16,
-                color = if (tab == current) Accent else TextMid,
-                weight = if (tab == current) FontWeight.SemiBold else FontWeight.Normal
-            )
+            Row(
+                m.border(2.dp, if (on) Accent else Color.Transparent).padding(horizontal = 10.dp, vertical = 3.dp),
+                Arrangement.spacedBy(6.dp),
+                Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(7.dp).background(if (tab == current) Accent else Color.Transparent))
+                Label(
+                    tab.label, size = 13, maxLines = 1,
+                    color = if (tab == current) TextHigh else TextMid,
+                    weight = if (tab == current) FontWeight.SemiBold else FontWeight.Normal
+                )
+            }
         }
     }
 }
 
-/** A titled page of rows, with TV overscan padding. A top-level page passes its [tab] to show the tab strip. */
+/**
+ * The bottom bar. A main page passes its [tab] to show the tabs on the left. [keys] are key hints, each a key name
+ * and what it does. When space runs out the hints are cut first, never the tabs or the [message].
+ */
+@Composable
+fun KeyBar(
+    keys: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+    tab: Tab? = null,
+    marked: Tab? = null,
+    tabFocus: FocusRequester? = null,
+    onTab: ((Tab) -> Unit)? = null,
+    message: String? = null,
+    messageColor: Color = Warn,
+    overVideo: Boolean = false
+) {
+    Row(
+        modifier.fillMaxWidth().background(if (overVideo) PanelOverVideo else Panel).lineAbove()
+            .padding(start = SafeX, end = SafeX, top = 8.dp, bottom = SafeY),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically
+    ) {
+        if (tab != null) TabBar(tab, marked, tabFocus, onTab)
+        Row(Modifier.weight(1f).clipToBounds(), Arrangement.spacedBy(14.dp, Alignment.End), Alignment.CenterVertically) {
+            keys.forEach { (key, text) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label(
+                        key, Modifier.border(1.dp, Line).padding(horizontal = 5.dp, vertical = 1.dp),
+                        size = 11, color = TextHigh, mono = true, maxLines = 1
+                    )
+                    Label(text, size = 12, maxLines = 1)
+                }
+            }
+        }
+        if (message != null) Label(message, size = 12, color = messageColor, weight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+enum class BadgeKind { ACCENT, WARN, DANGER, GREY }
+
+/** A small state mark such as LIVE or PAUSED: a dark fill with light text of the same colour family. */
+@Composable
+fun Badge(text: String, kind: BadgeKind, modifier: Modifier = Modifier) {
+    val (fill, ink) = when (kind) {
+        BadgeKind.ACCENT -> Color(Theme.focus.badgeFill) to Color(Theme.focus.badgeText)
+        BadgeKind.WARN -> Color(0xFF78350F) to Color(0xFFFCD34D)
+        BadgeKind.DANGER -> Color(0xFF7F1D1D) to Color(0xFFFCA5A5)
+        BadgeKind.GREY -> Line to TextMid
+    }
+    Label(
+        text, modifier.background(fill).padding(horizontal = 6.dp, vertical = 1.dp),
+        size = 11, color = ink, weight = FontWeight.Bold, maxLines = 1
+    )
+}
+
+/** "01 Cam 1" on a see-through box. [number] is the camera's place in the whole list, from 1. */
+@Composable
+fun TileLabel(number: Int, name: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.background(Scrim).padding(horizontal = 6.dp, vertical = 2.dp),
+        Arrangement.spacedBy(6.dp),
+        Alignment.CenterVertically
+    ) {
+        Label("%02d".format(number), size = 12, color = Accent, weight = FontWeight.Bold, mono = true, maxLines = 1)
+        Label(name, size = 12, color = TextHigh, maxLines = 1)
+    }
+}
+
+/**
+ * A page of rows between the top bar and the key bar. The bars stay put and only the rows scroll.
+ * A main page passes its [tab] to show the tabs in the key bar.
+ */
 @Composable
 fun Page(
     title: String,
@@ -129,41 +285,90 @@ fun Page(
     tab: Tab? = null,
     tabFocus: FocusRequester? = null,
     onTab: (Tab) -> Unit = {},
+    statusColor: Color = TextMid,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(Modifier.fillMaxSize().background(Background), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 48.dp, vertical = 32.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (tab != null) TabBar(tab, focus = tabFocus, onTab = onTab)
-            Label(title, size = 26, color = TextHigh, weight = FontWeight.SemiBold)
-            Label(status ?: " ", size = 15, color = Accent)
-            Spacer(Modifier.height(4.dp))
+    Column(Modifier.fillMaxSize().background(Background)) {
+        StatusBar(title)
+        Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = SafeX).verticalScroll(rememberScrollState())) {
+            if (status != null) Label(status, Modifier.padding(horizontal = 20.dp, vertical = 10.dp), size = 14, color = statusColor)
             content()
         }
+        KeyBar(
+            listOf(KEY_UP_DOWN to "Move", "OK" to "Select", "Back" to "Back"),
+            tab = tab, tabFocus = tabFocus, onTab = onTab
+        )
     }
 }
 
-/** One row of a page. OK on the remote presses it. */
+/** Small grey capitals above a group of rows. */
 @Composable
-fun MenuRow(label: String, value: String = "", modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SectionHeader(text: String) {
+    Label(
+        text.uppercase(), Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+        size = 11, color = TextLow, weight = FontWeight.SemiBold
+    )
+}
+
+/** The look of a row: a line under it, and an accent left edge on a lit background when focused. */
+private fun Modifier.consoleRow(focused: Boolean, accent: Color, fill: Color) = this
+    .background(if (focused) fill else Color.Transparent)
+    .drawBehind {
+        val h = 1.dp.toPx()
+        drawRect(Line, Offset(0f, size.height - h), Size(size.width, h))
+        if (focused) drawRect(accent, size = Size(3.dp.toPx(), size.height))
+    }
+    .padding(horizontal = 20.dp, vertical = 11.dp)
+
+/** One row of a page. OK on the remote presses it. [opens] marks a row that leads to another page. */
+@Composable
+fun MenuRow(label: String, value: String = "", modifier: Modifier = Modifier, opens: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .background(if (focused) RowFillFocused else RowFill, shape)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Accent else RowFillFocused, shape)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .consoleRow(focused, Accent, Color(Theme.focus.rowFill)),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Label(label, size = 17, color = TextHigh, weight = FontWeight.Medium)
-        Label(value, Modifier.weight(1f), size = 15, color = if (focused) Accent else TextMid, align = TextAlign.End)
+        Label(label, size = 16, color = TextHigh, weight = FontWeight.Medium)
+        Label(value, Modifier.weight(1f), size = 14, color = if (focused) Accent else TextMid, align = TextAlign.End)
+        if (opens) Label("›", size = 16, color = if (focused) Accent else TextLow)
+    }
+}
+
+/** The grey heading line of a table. [weights] are the column widths, the same as in its [TableRow]s. */
+@Composable
+fun TableHeader(cells: List<String>, weights: List<Float>) {
+    Row(Modifier.fillMaxWidth().lineBelow().padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(16.dp)) {
+        cells.forEachIndexed { i, cell ->
+            Label(cell.uppercase(), Modifier.weight(weights[i]), size = 11, color = TextLow, weight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
+/** A row with several columns. OK on the remote presses it. */
+@Composable
+fun TableRow(cells: List<String>, weights: List<Float>, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .consoleRow(focused, Accent, Color(Theme.focus.rowFill)),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        cells.forEachIndexed { i, cell ->
+            Label(
+                cell, Modifier.weight(weights[i]), size = if (i == 0) 16 else 14, maxLines = 1,
+                color = if (i == 0) TextHigh else if (focused) Accent else TextMid,
+                weight = if (i == 0) FontWeight.Medium else FontWeight.Normal
+            )
+        }
     }
 }
 
@@ -209,7 +414,7 @@ fun TextRow(
             value = text,
             onValueChange = { text = it },
             singleLine = true,
-            textStyle = TextStyle(color = TextHigh, fontSize = 17.sp),
+            textStyle = TextStyle(color = TextHigh, fontSize = 16.sp, fontFamily = FontFamily.Monospace),
             cursorBrush = SolidColor(Accent),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
@@ -223,8 +428,8 @@ fun TextRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(fieldFocus)
-                .border(1.dp, Accent, RoundedCornerShape(6.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .border(2.dp, Accent)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         )
     }
 }

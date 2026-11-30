@@ -6,7 +6,7 @@ Design: [docs/superpowers/specs/2026-11-12-home-cams-design.md](docs/superpowers
 
 ## Using it
 
-- **Tabs:** Live, Playback and Settings sit on top. On the wall, press Up from the top row to reach them, then Left/Right and OK.
+- **Tabs:** Live, Playback and Settings sit in the bar at the bottom. On the wall, press Down from the last row of cameras to reach them, then Left/Right and OK.
 - **Wall (Live):** arrows move and page through the cameras. OK opens a camera full screen. Menu opens Settings.
 - **Full screen:** Up/Down changes camera. OK starts PTZ on a camera that can move. Left opens playback on an NVR that has it. Back returns to the wall.
 - **PTZ:** hold an arrow to move, let go to stop. Channel up/down or FF/Rewind zooms.

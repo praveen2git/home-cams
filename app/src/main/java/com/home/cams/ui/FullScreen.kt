@@ -3,8 +3,11 @@ package com.home.cams.ui
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +62,7 @@ fun FullScreen(
     cams: List<Cam>,
     index: Int,
     onvif: OnvifClient,
+    showDetails: Boolean,
     onIndex: (Int) -> Unit,
     onPlayback: () -> Unit,
     onDetails: () -> Unit = {}
@@ -111,6 +115,8 @@ fun FullScreen(
         val uri = cam.liveUri(sub = small)
         var info by remember(uri) { mutableStateOf(StreamCache.info[uri]) }
         var decoderFails by remember(cam.id, small) { mutableIntStateOf(0) }
+        var camState by remember(uri) { mutableStateOf(CamState.CONNECTING) }
+        Box(Modifier.fillMaxSize()) {
         CamPlayer(
             uri, tile = false, modifier = Modifier.fillMaxSize(),
             errorText = { e ->
@@ -123,30 +129,46 @@ fun FullScreen(
                 }
                 cameraErrorText(e)
             },
-            onInfo = { info = it }
+            onInfo = { info = it },
+            onState = { camState = it }
         )
-        val streamLabel = buildString {
-            append(if (small) "Sub" else "Main")
-            val summary = info?.summary().orEmpty()
-            if (summary.isNotEmpty()) append(" ").append(summary)
+        if (ptz) Box(Modifier.fillMaxSize().border(3.dp, Warn))
+        // PTZ mode and errors always show, so hidden details never hide a problem or a mode the user is in.
+        if (showDetails || ptz || status != null) {
+            // The bars lie on top of the video, so the picture is not shrunk.
+            StatusBar(Modifier.align(Alignment.TopCenter), overVideo = true, fullClock = false) {
+                Label("%02d".format(index + 1), size = 16, color = Accent, weight = FontWeight.Bold, mono = true, maxLines = 1)
+                Label(cam.name, size = 16, color = TextHigh, weight = FontWeight.SemiBold, maxLines = 1)
+                // LIVE only while there is a picture. A dead camera must never look live.
+                when (camState) {
+                    CamState.LIVE -> Badge("LIVE", BadgeKind.ACCENT)
+                    CamState.CONNECTING -> Badge("CONNECTING", BadgeKind.GREY)
+                    CamState.FAILED -> Badge("NO SIGNAL", BadgeKind.DANGER)
+                }
+                if (ptz) Badge("PTZ", BadgeKind.WARN)
+                Label(
+                    listOf(if (small) "SUB" else "MAIN", info?.summary().orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
+                    Modifier.weight(1f), size = 13, mono = true, maxLines = 1
+                )
+            }
+            val keys = if (ptz) {
+                listOf(KEY_ARROWS to "Move", "CH / RW FF" to "Zoom", "Back" to "Leave PTZ")
+            } else {
+                listOfNotNull(
+                    KEY_UP_DOWN to "Camera",
+                    ("OK" to "PTZ").takeIf { cam.hasPtz },
+                    (KEY_LEFT to "Playback").takeIf { canPlayBack },
+                    KEY_RIGHT to "Options",
+                    "Back" to "Wall"
+                )
+            }
+            val smallNote = "Small picture: the large one is too big for this TV"
+                .takeIf { cam.quality == Quality.AUTO && cam.id in smallOnly }
+            KeyBar(
+                keys, Modifier.align(Alignment.BottomCenter), overVideo = true,
+                message = status ?: smallNote, messageColor = if (status != null) Danger else Warn
+            )
         }
-        val hint = if (ptz) {
-            "PTZ   |   Arrows: move   |   Channel or FF/Rewind: zoom   |   Back: leave PTZ"
-        } else {
-            listOfNotNull(
-                streamLabel,
-                "Up/Down: next camera",
-                "OK: PTZ".takeIf { cam.hasPtz },
-                "Left: playback".takeIf { canPlayBack },
-                "Right: options",
-                "Back: wall",
-                "Small picture: the large one is too big for this TV".takeIf { cam.quality == Quality.AUTO && cam.id in smallOnly }
-            ).joinToString("   |   ")
         }
-        Label(
-            listOfNotNull(cam.name, hint, status).joinToString("   |   "),
-            Modifier.padding(start = 48.dp, top = 27.dp).background(Scrim).padding(horizontal = 10.dp, vertical = 5.dp),
-            size = 14, color = if (ptz) Accent else TextMid
-        )
     }
 }

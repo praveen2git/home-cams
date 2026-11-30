@@ -81,9 +81,11 @@ class SourceTest {
     fun config_roundTripAndBadInput() {
         val config = Config(
             listOf(nvr.copy(quality = mapOf(2 to Quality.HIGH, 3 to Quality.LOW)), Source("c1", "Door", Brand.ONVIF, "h", onvifXaddr = "http://h/onvif", mainUri = "rtsp://h/m", subUri = "rtsp://h/s", ptzXaddr = "http://h/ptz", ptzToken = "P1")),
-            tileCap = 9, layout = 6
+            tileCap = 9, layout = 6, showDetails = false, focusColor = FocusColor.CYAN
         )
         assertEquals(config, ConfigJson.read(ConfigJson.write(config)))
+        // A focus colour from another version loads as the default.
+        assertEquals(FocusColor.BLUE, ConfigJson.read(ConfigJson.write(config).replace("\"CYAN\"", "\"WHITE\"")).focusColor)
         assertEquals(Config(), ConfigJson.read(null))
         assertEquals(Config(), ConfigJson.read("not json"))
         // A brand from a newer version is skipped, the rest still loads.
@@ -127,5 +129,16 @@ class SourceTest {
         assertEquals(8..9, wall.visible)
         assertEquals(0, wall.move(-100).selected)
         assertEquals(Wall(0, 4), Wall(0, 4).move(1))
+    }
+
+    @Test
+    fun wall_onLastRow() {
+        assertFalse(Wall(12, 9, 0).onLastRow) // page 1 of a 3 x 3 wall: Down pages on
+        assertFalse(Wall(12, 9, 8).onLastRow)
+        assertTrue(Wall(12, 9, 9).onLastRow) // the row with the last camera
+        assertTrue(Wall(12, 9, 11).onLastRow)
+        assertFalse(Wall(5, 4, 3).onLastRow)
+        assertTrue(Wall(5, 4, 4).onLastRow)
+        assertTrue(Wall(0, 4, 0).onLastRow) // no cameras: Down goes to the tabs
     }
 }

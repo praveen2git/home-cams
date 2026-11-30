@@ -4,7 +4,9 @@ import android.content.Context
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -20,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -413,6 +416,20 @@ suspend fun probeStream(context: Context, uri: String, timeoutMs: Long = 5_000):
     }
 }
 
+/** What a player shows now. A screen uses it to pick its badge. */
+enum class CamState { CONNECTING, LIVE, FAILED }
+
+/** A heading and the reason under it, in the middle of a tile. */
+@Composable
+private fun Notice(modifier: Modifier, title: String, color: Color, reason: String) {
+    Box(modifier.background(VideoBlack), contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(12.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            Label(title, size = 14, color = color, weight = FontWeight.Bold, align = TextAlign.Center)
+            Label(reason, size = 12, align = TextAlign.Center)
+        }
+    }
+}
+
 /**
  * One player on a SurfaceView, released when it leaves the screen. A failure shows its own reason
  * and never touches the other players.
@@ -429,13 +446,15 @@ fun CamPlayer(
     /** False for a tile that must leave the hardware decoders to others. */
     hardware: Boolean = true,
     errorText: (PlaybackException) -> String = ::cameraErrorText,
+    /** The red heading over a failure's reason. */
+    errorTitle: String = "NO SIGNAL",
     onInfo: (StreamInfo) -> Unit = {},
-    onPlayer: (ExoPlayer?) -> Unit = {}
+    onPlayer: (ExoPlayer?) -> Unit = {},
+    onState: (CamState) -> Unit = {}
 ) {
     if (uri.isBlank()) {
-        Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-            Label("Open Settings > Sources and enter this camera's login", Modifier.padding(12.dp), size = 14, align = TextAlign.Center)
-        }
+        LaunchedEffect(Unit) { onState(CamState.FAILED) }
+        Notice(modifier, "LOGIN NEEDED", Warn, "Open Settings > Sources and enter this camera's login")
         return
     }
     val context = LocalContext.current
@@ -446,15 +465,6 @@ fun CamPlayer(
     var hadPicture by remember(uri) { mutableStateOf(false) }
     // False until the first picture, and again after an error.
     var ready by remember(uri) { mutableStateOf(false) }
-    var dots by remember { mutableIntStateOf(0) }
-    if (!ready) {
-        LaunchedEffect(Unit) {
-            while (true) {
-                delay(400)
-                dots = (dots + 1) % 4
-            }
-        }
-    }
     val player = remember(uri) {
         // Short waits: a player stuck on a dead camera must not freeze the remote when it is released.
         val builder = ExoPlayer.Builder(context).setReleaseTimeoutMs(STUCK_WAIT_MS).setDetachSurfaceTimeoutMs(STUCK_WAIT_MS)
@@ -527,7 +537,15 @@ fun CamPlayer(
         }
     }
 
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    // Quick retries mostly recover at once, so they count as connecting and never flash an error.
+    val state = when {
+        ready -> CamState.LIVE
+        error == null || quickRetry -> CamState.CONNECTING
+        else -> CamState.FAILED
+    }
+    LaunchedEffect(state) { onState(state) }
+
+    Box(modifier.background(VideoBlack), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -541,14 +559,11 @@ fun CamPlayer(
             update = { it.player = player },
             modifier = Modifier.fillMaxSize()
         )
-        // Quick retries mostly recover immediately, so they show as loading rather than flashing an error.
-        val text = when {
-            ready -> null
-            error == null || quickRetry -> "Loading" + ".".repeat(dots)
-            else -> error
-        }
-        text?.let {
-            Label(it, Modifier.background(Scrim).padding(12.dp), size = 14, align = TextAlign.Center)
+        when (state) {
+            CamState.LIVE -> {}
+            // Still text: a ticking one on every waiting tile costs a cheap TV for nothing.
+            CamState.CONNECTING -> Label("Connecting...", Modifier.background(Scrim).padding(horizontal = 10.dp, vertical = 5.dp), size = 13)
+            CamState.FAILED -> Notice(Modifier, errorTitle, Danger, error.orEmpty())
         }
     }
     // Declared last so it is disposed first: the player is released before its surface goes away,

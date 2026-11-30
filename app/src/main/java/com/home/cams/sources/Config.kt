@@ -14,11 +14,21 @@ object Layouts {
     fun columns(layout: Int) = when (layout) { 1 -> 1; 2, 4 -> 2; else -> 3 }
 }
 
+/** The colour of focus marks. The colours are ARGB numbers, so this file needs no UI types. */
+enum class FocusColor(val label: String, val accent: Long, val badgeFill: Long, val badgeText: Long, val rowFill: Long) {
+    GREEN("Green", 0xFF22C55E, 0xFF14532D, 0xFF86EFAC, 0xFF14211A),
+    BLUE("Blue", 0xFF3B82F6, 0xFF1E3A8A, 0xFF93C5FD, 0xFF111A2B),
+    CYAN("Cyan", 0xFF06B6D4, 0xFF164E63, 0xFF67E8F9, 0xFF0F2126)
+}
+
 data class Config(
     val sources: List<Source> = emptyList(),
     /** Most live tiles on screen at once. */
     val tileCap: Int = 4,
-    val layout: Int = 4
+    val layout: Int = 4,
+    /** Show the camera name, time and key help on top of full screen and playback video. */
+    val showDetails: Boolean = true,
+    val focusColor: FocusColor = FocusColor.BLUE
 ) {
     /** The same config with the cap and layout forced into the allowed values. */
     fun fixed(): Config {
@@ -33,6 +43,8 @@ data class Wall(val count: Int, val layout: Int, val selected: Int = 0) {
     val pageStart get() = selected / layout * layout
     val visible get() = pageStart until minOf(pageStart + layout, count)
     val onTopRow get() = selected - pageStart < columns
+    /** On the row that holds the last camera of the whole list. Down from here has nowhere to page to. */
+    val onLastRow get() = count == 0 || selected / columns == (count - 1) / columns
     val page get() = selected / layout + 1
     val pages get() = (count + layout - 1) / layout
     fun move(delta: Int) = if (count == 0) this else copy(selected = (selected + delta).coerceIn(0, count - 1))
@@ -51,7 +63,8 @@ object ConfigJson {
                     .put("quality", JSONObject().apply { s.quality.forEach { (ch, q) -> put(ch.toString(), q.name) } })
             )
         }
-        return JSONObject().put("sources", arr).put("tileCap", c.tileCap).put("layout", c.layout).toString()
+        return JSONObject().put("sources", arr).put("tileCap", c.tileCap).put("layout", c.layout).put("showDetails", c.showDetails)
+            .put("focusColor", c.focusColor.name).toString()
     }
 
     /** A missing or broken file gives the defaults. A source with an unknown brand is skipped. */
@@ -81,7 +94,9 @@ object ConfigJson {
                     )
                 },
                 tileCap = o.optInt("tileCap", 4),
-                layout = o.optInt("layout", 4)
+                layout = o.optInt("layout", 4),
+                showDetails = o.optBoolean("showDetails", true),
+                focusColor = FocusColor.entries.firstOrNull { it.name == o.optString("focusColor") } ?: FocusColor.BLUE
             ).fixed()
         }.getOrDefault(Config())
     }

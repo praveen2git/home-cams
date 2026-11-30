@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.home.cams.sources.Cam
@@ -30,7 +29,8 @@ private const val HARDWARE_TILES = 2
 
 /**
  * The camera wall. Each tile plays the sub stream, unless the viewer picked "Large" for that camera. Only the tiles on the current page have a
- * player, so the live tile cap holds. Arrow keys move the selection and page through the cameras.
+ * player, so the live tile cap holds. Arrow keys move the selection and page through the cameras. Down from the last row of cameras reaches
+ * the tabs in the key bar.
  */
 @Composable
 fun WallScreen(
@@ -41,7 +41,7 @@ fun WallScreen(
     onOpen: () -> Unit,
     onTab: (Tab) -> Unit
 ) {
-    // Not null while the remote is on the tab strip.
+    // Not null while the remote is on the tabs.
     var marked by remember { mutableStateOf<Tab?>(null) }
     KeyBox(Modifier.background(Background), onKey = { e ->
         if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@KeyBox false
@@ -51,7 +51,7 @@ fun WallScreen(
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> marked = Tab.entries[(tab.ordinal - 1).coerceAtLeast(0)]
                 KeyEvent.KEYCODE_DPAD_RIGHT -> marked = Tab.entries[(tab.ordinal + 1).coerceAtMost(Tab.entries.size - 1)]
-                KeyEvent.KEYCODE_DPAD_DOWN -> marked = null
+                KeyEvent.KEYCODE_DPAD_UP -> marked = null
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                     if (tab == Tab.LIVE) marked = null else onTab(tab)
                 else -> return@KeyBox false
@@ -61,8 +61,9 @@ fun WallScreen(
         when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> onSelect(wall.move(-1).selected)
             KeyEvent.KEYCODE_DPAD_RIGHT -> onSelect(wall.move(1).selected)
-            KeyEvent.KEYCODE_DPAD_UP -> if (wall.onTopRow) marked = Tab.LIVE else onSelect(wall.move(-wall.columns).selected)
-            KeyEvent.KEYCODE_DPAD_DOWN -> onSelect(wall.move(wall.columns).selected)
+            KeyEvent.KEYCODE_DPAD_UP -> onSelect(wall.move(-wall.columns).selected)
+            // Down pages on while there are cameras below. Only the last row hands the remote to the tabs.
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (wall.onLastRow) marked = Tab.LIVE else onSelect(wall.move(wall.columns).selected)
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                 if (cams.isEmpty()) onTab(Tab.SETTINGS) else onOpen()
             KeyEvent.KEYCODE_MENU -> onTab(Tab.SETTINGS)
@@ -70,54 +71,52 @@ fun WallScreen(
         }
         true
     }) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 18.dp), Arrangement.spacedBy(6.dp)) {
-            TabBar(Tab.LIVE, marked = marked)
+        Column(Modifier.fillMaxSize()) {
+            StatusBar(
+                "Live view",
+                "Page ${wall.page} of ${wall.pages} · ${cams.size} cameras".takeIf { cams.isNotEmpty() }
+            )
             if (cams.isEmpty()) {
-                Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
                     Label("No cameras yet", size = 28, color = TextHigh, weight = FontWeight.SemiBold)
                     Label("Press OK to open Settings and add an NVR or a camera.", Modifier.padding(top = 8.dp), size = 18)
                 }
-                return@KeyBox
-            }
-            val rows = wall.layout / wall.columns
-            val shown = wall.visible.toList()
-            for (row in 0 until rows) {
-                Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(6.dp)) {
-                    for (col in 0 until wall.columns) {
-                        val slot = row * wall.columns + col
-                        val index = shown.getOrNull(slot)
-                        // Empty boxes keep the tile sizes equal on a short last page.
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (index != null) {
-                                val cam = cams[index]
-                                // Keyed by camera, so a tile that stays on screen keeps its player.
-                                key(cam.id) { Tile(cam, index == wall.selected, hardware = slot < HARDWARE_TILES) }
+            } else {
+                val rows = wall.layout / wall.columns
+                val shown = wall.visible.toList()
+                // The gaps show the Line colour behind the grid, so tiles touch with a thin line between them.
+                Column(Modifier.weight(1f).fillMaxWidth().background(Line), Arrangement.spacedBy(1.dp)) {
+                    for (row in 0 until rows) {
+                        Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.dp)) {
+                            for (col in 0 until wall.columns) {
+                                val slot = row * wall.columns + col
+                                val index = shown.getOrNull(slot)
+                                // Empty boxes keep the tile sizes equal on a short last page.
+                                Box(Modifier.weight(1f).fillMaxHeight().background(Background)) {
+                                    if (index != null) {
+                                        val cam = cams[index]
+                                        // Keyed by camera, so a tile that stays on screen keeps its player.
+                                        key(cam.id) { Tile(cam, index + 1, index == wall.selected, hardware = slot < HARDWARE_TILES) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-            Label(
-                listOfNotNull(
-                    "Page ${wall.page} of ${wall.pages}",
-                    "OK: full screen",
-                    "Up from the top row: tabs",
-                    note
-                ).joinToString("   |   "),
-                size = 12, color = TextLow
+            KeyBar(
+                listOf(KEY_ARROWS to "Move", "OK" to if (cams.isEmpty()) "Settings" else "Full screen", "Menu" to "Settings"),
+                tab = Tab.LIVE, marked = marked, message = note
             )
         }
     }
 }
 
 @Composable
-private fun Tile(cam: Cam, selected: Boolean, hardware: Boolean) {
-    Box(Modifier.fillMaxSize().border(3.dp, if (selected) Accent else Color.Transparent).padding(3.dp)) {
+private fun Tile(cam: Cam, number: Int, selected: Boolean, hardware: Boolean) {
+    Box(Modifier.fillMaxSize()) {
         CamPlayer(cam.liveUri(sub = cam.quality.sub(tile = true)), tile = true, modifier = Modifier.fillMaxSize(), hardware = hardware)
-        Label(
-            cam.name,
-            Modifier.align(Alignment.BottomStart).background(Scrim).padding(horizontal = 8.dp, vertical = 3.dp),
-            size = 13, color = if (selected) TextHigh else TextMid
-        )
+        TileLabel(number, cam.name, Modifier.align(Alignment.TopStart).padding(6.dp))
+        if (selected) Box(Modifier.fillMaxSize().border(2.dp, Accent))
     }
 }

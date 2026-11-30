@@ -54,6 +54,14 @@ class PlaybackTimeTest {
     }
 
     @Test
+    fun stepDay_staysInWindow() {
+        assertEquals(1, stepDay(0, older = true))
+        assertEquals(0, stepDay(0, older = false))
+        assertEquals(PLAYBACK_DAYS - 1, stepDay(PLAYBACK_DAYS - 1, older = true))
+        assertEquals(PLAYBACK_DAYS - 2, stepDay(PLAYBACK_DAYS - 1, older = false))
+    }
+
+    @Test
     fun livePlaybackTime_advancesAndClampsToNow() {
         val start = LocalDateTime.of(2026, 11, 22, 9, 55, 0)
         assertEquals(LocalDateTime.of(2026, 11, 22, 9, 56, 30), livePlaybackTime(start, 90_000L, now))

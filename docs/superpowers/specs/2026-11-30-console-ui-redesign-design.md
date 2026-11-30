@@ -1,14 +1,17 @@
 # Console UI redesign - design
 
 Date: 2026-11-30
-Status: approved in chat, waiting for spec review
+Status: reviewed, review fixes applied
 
 ## Goal
 
 Make every screen look like a professional security monitor (an "NVR console"):
-flat dark bars, a clock in the top bar, numbered tiles with no gaps, a green
+flat dark bars, a clock in the top bar, numbered tiles with no gaps, an accent
 focus colour and a key bar at the bottom. This is a look change. App behaviour,
 streams and settings stay the same, except where this spec says otherwise.
+
+Where this spec says "green" it means the accent colour. The default accent is
+blue. Green and cyan are the other choices.
 
 ## Rules that still apply
 
@@ -17,6 +20,12 @@ streams and settings stay the same, except where this spec says otherwise.
   extra animation. Only one ticking clock on screen at a time.
 - A failed camera shows its own reason on its own tile.
 - Plain hyphens only.
+- TV overscan: bars and tiles run edge to edge, but all text and buttons inside
+  them stay 48 dp from the left and right edges and 27 dp from the top and
+  bottom, as today. The one exception is a tile label, which sits 6 dp inside
+  its own tile so it stays with its picture.
+- The arrow marks in key hints and the date box are drawn shapes or checked on
+  the emulator, so they never show as colour emoji.
 
 ## Approach
 
@@ -37,9 +46,11 @@ drops its private colour list (`PanelTopFill`, `LiveBadgeFill` and the rest).
 | `TextHigh` | `#E5E5E5` | main text |
 | `TextMid` | `#A3A3A3` | quiet text, values |
 | `TextLow` | `#6B7280` | hints, ruler labels |
-| `Accent` | from the Focus color setting (default `#22C55E`) | focus, tile numbers, LIVE and PLAYBACK |
+| `Accent` | from the Focus color setting (default blue `#3B82F6`) | focus, tile numbers, LIVE and PLAYBACK |
 | `Warn` | `#F59E0B` | PAUSED, PTZ, warnings |
 | `Danger` | `#EF4444` | errors, NO SIGNAL, NO RECORDING |
+| `Scrim` | `#000000` at 55% | box behind a tile label and other text on video |
+| `PanelOverVideo` | `Panel` at 82% | top bar and key bar on top of video |
 
 Badges use a dark fill with light text of the same colour family (accent
 badge from the focus colour below, amber `#78350F`/`#FCD34D`, red
@@ -48,15 +59,17 @@ most.
 
 ### Focus color setting
 
-A new Settings row, **Focus color**, under Display. OK cycles through four
+A new Settings row, **Focus color**, under Display. OK cycles through three
 choices. The choice is saved in the config.
 
 | Choice | Accent | Badge fill / text | Focused row fill |
 |--------|--------|-------------------|------------------|
-| Green (default) | `#22C55E` | `#14532D` / `#86EFAC` | `#14211A` |
-| Blue | `#3B82F6` | `#1E3A8A` / `#93C5FD` | `#111A2B` |
+| Green | `#22C55E` | `#14532D` / `#86EFAC` | `#14211A` |
+| Blue (default) | `#3B82F6` | `#1E3A8A` / `#93C5FD` | `#111A2B` |
 | Cyan | `#06B6D4` | `#164E63` / `#67E8F9` | `#0F2126` |
-| White | `#E5E5E5` | `#404040` / `#F5F5F5` | `#1C1C1C` |
+
+White is not offered: it is the same as the main text colour, so tile numbers,
+focused values and the timeline's pick line would no longer stand out.
 
 - It changes: focus frames and edges, tile numbers, the selected tab mark,
   LIVE and PLAYBACK badges, the Play/Pause button, the timeline's pick line,
@@ -66,8 +79,9 @@ choices. The choice is saved in the config.
   PAUSED always stand out.
 - Text drawn on an accent fill (the timeline flag) is black for every choice.
 - Code: `enum class FocusColor(label, accent, badgeFill, badgeText, rowFill)` in
-  `sources/Config.kt`. `Config` gets `focusColor: FocusColor = GREEN`, saved by
-  name. A missing or unknown name loads as Green. `Widgets.kt` holds the current
+  `sources/Config.kt`. The colours are plain `Long` hex numbers there, so
+  `sources/` stays free of Compose. `Config` gets `focusColor: FocusColor = BLUE`, saved by
+  name. A missing or unknown name loads as Blue. `Widgets.kt` holds the current
   choice in one Compose state (`Theme.focus`), set from the config in
   `MainActivity.App()`. `Accent` and the other accent values read from it, so a
   change shows at once on every screen without a restart.
@@ -85,8 +99,12 @@ Everything else uses the system font.
 - **`KeyBar(tabs, keys, message)`** - the bottom bar. Tabs on the left on the
   three main pages (current tab has a green square, the tab under the remote
   has a green frame). Key hints on the right, each key drawn in a small box.
-  An optional message at the right end, amber or red.
-- **`Badge(text, kind)`** - LIVE, PLAYBACK, PAUSED, NO RECORDING, LOADING, PTZ.
+  An optional message at the right end, amber or red. When space runs out the
+  key hints are cut first, never the tabs or the message.
+- **`Badge(text, kind)`** - LIVE, CONNECTING, NO SIGNAL, PLAYBACK, PAUSED,
+  NO RECORDING, LOADING, PTZ.
+- **`TableRow(cells, weights)`** - a focusable row with several columns, in the
+  `MenuRow` look. `TableHeader(cells, weights)` is its grey heading line.
 - **`TileLabel(number, name)`** - "01 Cam 1" in the top-left corner of a tile,
   number in green, on a dark see-through box.
 - **`MenuRow`** and **`TextRow`** keep their parameters and behaviour. New look:
@@ -100,22 +118,32 @@ Everything else uses the system font.
 
 - `StatusBar`: "Live view", "Page 1 of 2 · 12 cameras", full date and clock.
 - Tiles touch, with 1 px `Line` between them. The selected tile has a 2 dp green
-  frame. Each tile has a `TileLabel` with its place on the wall (01, 02 ...).
+  frame. Each tile has a `TileLabel` with its place in the whole camera list
+  (01, 02 ...), so page 2 of a 3 x 3 wall starts at 10. Full screen, playback
+  and the Playback tab show the same number.
 - A failed tile shows "NO SIGNAL" in red and the real reason under it, on its
-  own tile. A connecting tile shows "Connecting..." in grey.
+  own tile. A connecting tile shows "Connecting..." in grey. The text does not
+  move (today's ticking dots go away).
+- The "Update is ready in Settings" note shows as the key bar message.
 - No per-tile clock, no REC mark and no "online" count (the app cannot know
   these for cameras off the current page or the NVR's recording state).
-- `KeyBar` holds the tabs. **Key change:** Down from the bottom row moves the
-  remote onto the tabs (it was Up from the top row). Up from the tabs comes
-  back. Left/Right move along the tabs, OK opens one. Menu still opens Settings.
+- `KeyBar` holds the tabs. **Key change:** Down from the last row of cameras
+  (the row that holds the last camera in the list) moves the remote onto the
+  tabs. It was Up from the top row. On every other row Down still moves down
+  and pages to the next page, as today. Up from the tabs comes back.
+  Left/Right move along the tabs, OK opens one. Menu still opens Settings.
+  `Wall` gets an `onLastRow` helper with a unit test.
 - No cameras: centred "No cameras yet" and the hint to press OK.
 
 ## Full screen
 
 - Video fills the screen. The top bar and key bar sit on top of it, about 82%
   opaque, so the picture is not shrunk.
-- Top bar: tile number, name, LIVE badge, stream detail (MAIN or SUB, then size,
-  codec and frame rate when known), clock.
+- Top bar: tile number, name, state badge, stream detail (MAIN or SUB, then
+  size, codec and frame rate when known), clock.
+- The badge follows the picture: LIVE in the accent colour only while the player
+  is ready, CONNECTING in grey before that, NO SIGNAL in red after an error.
+  `CamPlayer` gets an `onState` callback for this.
 - Key bar: one hint per working key. Hints for keys that do nothing on this
   camera are left out, as today.
 - PTZ mode: amber PTZ badge, 3 dp amber frame around the screen, key bar shows
@@ -127,30 +155,43 @@ Everything else uses the system font.
 
 ## Playback (layout A: docked control strip)
 
-The keys and seek behaviour stay as today. The layout changes:
+The seek behaviour stays as today. The layout changes, and with it the row
+order (see the key change below):
 
 - **Video above the dock.** While the dock is open the video sits in the space
   above it (letterboxed, never covered). When the dock hides, the video goes
   back to full screen.
+- **Risk:** the dock hides on its own after 7 seconds, so the video changes size
+  each time. Check this first on a low-end TV. If the picture flashes or
+  stutters, the fallback is the dock on top of the video at 82%, as in full
+  screen, with no size change.
 - **On-video text,** top left: tile number, name, badge (PLAYBACK green, PAUSED
-  amber, NO RECORDING red, LOADING grey). Top right: the recorded date and time.
+  amber, NO RECORDING red, LOADING grey). The recorded time is not repeated
+  here, it is in the dock.
+- A recording that fails shows "NO RECORDING" and "No recording at this time",
+  never "NO SIGNAL". `CamPlayer` takes the heading as a parameter.
 - **Dock**, solid `Panel`, three focus rows from top to bottom:
-  1. **Date box** - "◀ Today 30 Nov ▶". Left/Right change the day inside the
-     14-day window, OK plays that day at the picked time. Replaces the 14 date
-     chips.
+  1. **Date box** - "◀ Today 30 Nov ▶". Left is one day older, Right is one day
+     newer, inside the 14-day window. The arrow at an end of the window is
+     greyed. OK plays that day at the picked time. Replaces the 14 date chips.
   2. **Transport buttons** - -30m, -10m, -1m, Play/Pause (bigger, green), +1m,
      +10m, +30m. The big recorded time is shown to the right of the buttons.
-  3. **Timeline ruler** - 24 hours across the screen, a label every hour, a tick
-     every 30 minutes. The times you can pick are shaded green (the past within
-     the window, not the NVR's real recording list). A white line marks what is
-     playing, a green line with a time flag marks where OK will jump. A small
-     "24h" tag sits in the corner.
-- Up/Down move between the three rows (date at the top, timeline at the bottom).
-  The dock opens on the timeline row, as today.
+  3. **Timeline ruler** - 24 hours across the screen, a two-digit hour label
+     ("00" to "24") every hour, a tick every 30 minutes. The ticks are drawn in
+     one `drawBehind`, not one box each. The times you can pick are shaded green
+     (the past within the window, not the NVR's real recording list). A white
+     line marks what is playing, a green line with a time flag marks where OK
+     will jump. A small "24h" tag sits in the corner.
+- **Key change:** the timeline is now the bottom row, so Up leaves it (it was
+  Down). Up/Down move between the three rows (date at the top, timeline at the
+  bottom). The dock opens on the timeline row, as today.
 - Key bar under the dock: "▲▼ Date / buttons / timeline", "◀▶ Change",
-  "OK Play here", "RW FF -10m +10m", "Back Hide".
+  "RW FF -10m +10m", "Back Hide". The OK hint follows the focused row: "OK Play
+  this day" on the date box, "OK Press" on the buttons, "OK Play here" on the
+  timeline while a time is picked and "OK Pause" or "OK Play" otherwise.
 - Dock hidden: a small console box top left with number, name, badge and time.
-  With Screen details = Hidden, nothing shows.
+  With Screen details = Hidden, nothing shows, except the PAUSED badge, so a
+  paused picture is never mistaken for a frozen one.
 - Out of scope: real recording blocks from the NVR, timeline zoom.
 
 ## Settings and list pages
@@ -166,14 +207,20 @@ The keys and seek behaviour stay as today. The layout changes:
 - **Playback tab**: a table with No., Camera and Recordings ("Last 14 days").
 - **Edit source, Camera resolution, Camera details**: same rows in the new row
   style. The text box while typing has a green frame and the mono font.
-- Row order, focus handling and what each row does do not change.
+- The top bar and key bar stay fixed. Only the rows between them scroll.
+- **Key change:** on Settings and the Playback tab the tabs are in the key bar,
+  so Down from the last row reaches them (it was Up from the first row). A
+  Playback tab with no cameras still starts on the tabs.
+- Row order and what each row does do not change.
 
 ## Files
 
-- `sources/Config.kt` - `FocusColor` enum, `focusColor` field, save and load.
+- `sources/Config.kt` - `FocusColor` enum, `focusColor` field, save and load,
+  `Wall.onLastRow`.
 - `ui/Widgets.kt` - colours, `Theme.focus`, shared parts.
 - `ui/WallScreen.kt` - tiles, labels, tabs in the key bar, new Down-to-tabs key.
-- `ui/CamPlayer.kt` - restyle the error, "Connecting..." and missing-login views.
+- `ui/CamPlayer.kt` - restyle the error, "Connecting..." and missing-login views,
+  error heading parameter, `onState` callback.
 - `ui/FullScreen.kt` - bars, badges, PTZ frame.
 - `ui/PlaybackScreen.kt` - dock layout, date box, transport row, ruler.
 - `ui/SourcesScreen.kt`, `MainActivity.kt` (Settings, Camera resolution, Camera
@@ -183,10 +230,10 @@ The keys and seek behaviour stay as today. The layout changes:
 
 - `./gradlew testDebugUnitTest assembleRelease` must pass. Existing playback
   time tests stay. Add a test for any new pure helper (for example the date
-  box's day step and clamp). The config round-trip test covers `focusColor`,
-  and an unknown name loads as Green.
-- Walk the app on a TV emulator: wall (3 x 3 with a failed camera, tabs via
-  Down), full screen (normal, PTZ, Screen details Hidden), playback (all three
+  box's day step and clamp, and `Wall.onLastRow`). The config round-trip test
+  covers `focusColor`, and an unknown name loads as Blue.
+- Walk the app on a TV emulator: wall (3 x 3 with a failed camera, Down pages
+  to page 2, Down from the last row reaches the tabs), full screen (normal, PTZ, Screen details Hidden), playback (all three
   dock rows, dock hidden), Settings (cycle Focus color and check the wall,
   full screen and playback follow it), Sources, Edit source. Ask before installing
   on a real TV.

@@ -24,6 +24,8 @@ import java.net.NetworkInterface
 import java.util.UUID
 
 private const val MAX_CHANNELS = 64
+private val SOURCE_COLUMNS = listOf("Name", "Type", "Address", "Cameras")
+private val SOURCE_WEIGHTS = listOf(0.3f, 0.25f, 0.3f, 0.15f)
 
 /**
  * The start of this TV's own address, such as "192.168.1.". Cameras are nearly always on the same
@@ -53,32 +55,37 @@ fun SourcesScreen(store: ConfigStore, onvif: OnvifClient, onEdit: (Source?) -> U
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    var statusColor by remember { mutableStateOf(TextMid) }
     var searching by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
 
-    Page("Sources", status ?: "Logins stay on this TV.") {
-        MenuRow("Add an NVR or a camera", "Press OK", Modifier.focusRequester(first)) { onEdit(null) }
+    Page("Settings › Sources", status ?: "Logins stay on this TV.", statusColor = if (status == null) TextMid else statusColor) {
+        MenuRow("Add an NVR or a camera", "Press OK", Modifier.focusRequester(first), opens = true) { onEdit(null) }
         MenuRow("Find ONVIF cameras", if (searching) "Searching..." else "Press OK") {
             if (searching) return@MenuRow
             searching = true
             scope.launch {
-                status = runCatching {
+                val good = Accent
+                val (text, color) = runCatching {
                     val found = CameraDiscovery.probe(context)
                     val added = newOnvifSources(found, store.config.sources, onvif)
                     store.update { it.copy(sources = it.sources + added) }
                     when {
-                        found.isEmpty() -> "No camera answered. Add it by IP address instead."
-                        added.isEmpty() -> "Found ${found.size}. All are already in the list."
-                        else -> "Found ${found.size}, added ${added.size}. Open one and enter its login. The others get the same login."
+                        found.isEmpty() -> "No camera answered. Add it by IP address instead." to Warn
+                        added.isEmpty() -> "Found ${found.size}. All are already in the list." to good
+                        else -> "Found ${found.size}, added ${added.size}. Open one and enter its login. The others get the same login." to good
                     }
-                }.getOrElse { "The search failed: ${it.message}" }
+                }.getOrElse { "The search failed: ${it.message}" to Danger }
+                status = text
+                statusColor = color
                 searching = false
             }
         }
-        store.config.sources.forEach { s ->
-            val detail = if (s.brand.isNvr) "${s.host}, ${s.channelCount} channels" else s.host
-            MenuRow(s.name, "${s.brand.label}   $detail") { onEdit(s) }
+        val sources = store.config.sources
+        if (sources.isNotEmpty()) TableHeader(SOURCE_COLUMNS, SOURCE_WEIGHTS)
+        sources.forEach { s ->
+            TableRow(listOf(s.name, s.brand.label, s.host, if (s.brand.isNvr) s.channelCount.toString() else "1"), SOURCE_WEIGHTS) { onEdit(s) }
         }
     }
 }
@@ -149,7 +156,12 @@ fun EditSourceScreen(initial: Source?, onvif: OnvifClient, onSave: (Source) -> U
     }
 
     val hint = "NVR types are untested. No video on the wall? Try the next type.".takeIf { brand.isNvr }
-    Page(if (initial == null) "Add a source" else "Edit ${initial.name}", status ?: hint) {
+    Page(
+        if (initial == null) "Sources › Add a source" else "Sources › Edit ${initial.name}",
+        status ?: hint,
+        // Every status here but the wait for the camera is something the viewer must fix.
+        statusColor = if (status == null || busy) TextMid else Warn
+    ) {
         MenuRow("Type", brand.label, Modifier.focusRequester(first)) {
             brand = Brand.entries[(brand.ordinal + 1) % Brand.entries.size]
         }

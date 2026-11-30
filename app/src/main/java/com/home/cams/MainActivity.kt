@@ -21,21 +21,27 @@ import androidx.compose.ui.platform.LocalContext
 import com.home.cams.onvif.OnvifProfileStream
 import com.home.cams.sources.Brand
 import com.home.cams.sources.Cam
+import com.home.cams.sources.FocusColor
 import com.home.cams.sources.Layouts
 import com.home.cams.sources.Quality
 import com.home.cams.sources.Source
 import com.home.cams.sources.Wall
 import com.home.cams.sources.cams
 import com.home.cams.sources.maskCredentials
+import com.home.cams.ui.Accent
+import com.home.cams.ui.Danger
 import com.home.cams.ui.EditSourceScreen
 import com.home.cams.ui.FullScreen
 import com.home.cams.ui.MenuRow
 import com.home.cams.ui.Page
 import com.home.cams.ui.PlaybackScreen
 import com.home.cams.ui.PlaybackTab
+import com.home.cams.ui.SectionHeader
 import com.home.cams.ui.SourcesScreen
 import com.home.cams.ui.StreamCache
 import com.home.cams.ui.Tab
+import com.home.cams.ui.TextMid
+import com.home.cams.ui.Theme
 import com.home.cams.ui.WallScreen
 import com.home.cams.ui.clearSmallOnly
 import com.home.cams.ui.probeStream
@@ -68,6 +74,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Set before the first frame, so a saved focus colour never flashes the default first.
+        Theme.focus = (application as HomeCamsApp).store.config.focusColor
         // Nothing is drawn in the background, so every player is released there.
         setContent { if (inFront) App() }
     }
@@ -89,6 +97,7 @@ class MainActivity : ComponentActivity() {
         val cams = remember(config.sources) { config.sources.cams() }
         val scope = rememberCoroutineScope()
         val wall = Wall(cams.size, config.layout, selected.coerceIn(0, (cams.size - 1).coerceAtLeast(0)))
+        SideEffect { Theme.focus = config.focusColor }
 
         LaunchedEffect(Unit) {
             if (updateChecked) return@LaunchedEffect
@@ -117,13 +126,13 @@ class MainActivity : ComponentActivity() {
             // A camera can vanish while it is open (its source was deleted): go back to the wall.
             Screen.Full -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else {
                 FullScreen(
-                    cams, wall.selected, app.onvif,
+                    cams, wall.selected, app.onvif, config.showDetails,
                     onIndex = { selected = it },
                     onPlayback = { screen = Screen.Playback(Screen.Full) },
                     onDetails = { screen = Screen.CameraDetails(cams[wall.selected].id, Screen.Full) }
                 )
             }
-            is Screen.Playback -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else PlaybackScreen(cams[wall.selected])
+            is Screen.Playback -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else PlaybackScreen(cams[wall.selected], wall.selected + 1, config.showDetails)
             Screen.PlaybackList -> PlaybackTab(cams, ::open) {
                 selected = it
                 screen = Screen.Playback(Screen.PlaybackList)
@@ -185,8 +194,8 @@ class MainActivity : ComponentActivity() {
     private fun ResolutionScreen(cams: List<Cam>) {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (cams.isNotEmpty()) first.requestFocus() }
-        Page("Camera resolution", "Pick a camera to check its resolution, stream details and options.") {
-            if (cams.isEmpty()) MenuRow("No cameras yet", "Add one in Sources") { screen = Screen.Sources }
+        Page("Settings › Camera resolution", "Pick a camera to check its resolution, stream details and options.") {
+            if (cams.isEmpty()) MenuRow("No cameras yet", "Add one in Sources", opens = true) { screen = Screen.Sources }
             cams.forEachIndexed { i, cam ->
                 val mainUri = cam.liveUri(sub = false)
                 val subUri = cam.liveUri(sub = true)
@@ -197,7 +206,7 @@ class MainActivity : ComponentActivity() {
                     subInfo.takeIf { it.isNotEmpty() && subUri != mainUri }?.let { "Sub $it" }
                 ).joinToString(", ")
                 val value = listOfNotNull(cam.quality.label, dims.takeIf { it.isNotEmpty() }).joinToString("   |   ")
-                MenuRow(cam.name, value, if (i == 0) Modifier.focusRequester(first) else Modifier) {
+                MenuRow(cam.name, value, if (i == 0) Modifier.focusRequester(first) else Modifier, opens = true) {
                     screen = Screen.CameraDetails(cam.id, Screen.Resolution)
                 }
             }
@@ -213,6 +222,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { first.requestFocus() }
         var checking by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf<String?>(null) }
+        var failed by remember { mutableStateOf(false) }
         var onvifProfiles by remember(cam.id) { mutableStateOf<List<OnvifProfileStream>>(emptyList()) }
         val mainUri = cam.liveUri(sub = false)
         val subUri = cam.liveUri(sub = true)
@@ -221,6 +231,7 @@ class MainActivity : ComponentActivity() {
         fun checkAll() {
             if (checking) return
             checking = true
+            failed = false
             status = "Checking streams..."
             scope.launch {
                 val (mInfo, mErr) = probeStream(context, mainUri)
@@ -236,13 +247,15 @@ class MainActivity : ComponentActivity() {
                     mErr != null -> "Main stream failed: $mErr"
                     else -> "Check finished"
                 }
+                failed = mErr != null && (mInfo == null || mInfo.width <= 0)
                 checking = false
             }
         }
 
         Page(
             cam.name,
-            status ?: "${cam.source.brand.label}   |   ${cam.source.host}:${cam.source.rtspPort}   |   Large looks sharper but a cheap TV may not play many large tiles."
+            status ?: "${cam.source.brand.label}   |   ${cam.source.host}:${cam.source.rtspPort}   |   Large looks sharper but a cheap TV may not play many large tiles.",
+            statusColor = if (status == null) TextMid else if (failed) Danger else Accent
         ) {
             MenuRow("Resolution", cam.quality.label, Modifier.focusRequester(first)) {
                 val next = Quality.entries[(cam.quality.ordinal + 1) % Quality.entries.size]
@@ -287,6 +300,7 @@ class MainActivity : ComponentActivity() {
                     app.store.update { c ->
                         c.copy(sources = c.sources.map { if (it.id == cam.source.id) it.copy(mainUri = p.uri) else it })
                     }
+                    failed = false
                     status = "Large stream set to ${prof.name.ifEmpty { prof.token }}"
                 }
             }
@@ -296,7 +310,7 @@ class MainActivity : ComponentActivity() {
                 "Playback: ${if (cam.playbackUri(LocalDateTime.now()) != null) "Yes" else "No"}"
             ).joinToString("   |   ")
             MenuRow("Camera features", features) {}
-            MenuRow("Edit source", "Change IP, login or stream address") {
+            MenuRow("Edit source", "Change IP, login or stream address", opens = true) {
                 screen = Screen.Edit(cam.source, back = Screen.CameraDetails(cam.id, back))
             }
         }
@@ -311,9 +325,11 @@ class MainActivity : ComponentActivity() {
         fun next(options: List<Int>, current: Int) = options[(options.indexOf(current) + 1) % options.size]
 
         Page("Settings", tab = Tab.SETTINGS, onTab = ::open) {
-            MenuRow("Sources", "${config.sources.size} added", Modifier.focusRequester(first)) { screen = Screen.Sources }
+            SectionHeader("Cameras")
+            MenuRow("Sources", "${config.sources.size} added", Modifier.focusRequester(first), opens = true) { screen = Screen.Sources }
             val picked = config.sources.sumOf { it.quality.count { (_, q) -> q != Quality.AUTO } }
-            MenuRow("Camera resolution", if (picked == 0) "All on Auto" else "$picked set by hand") { screen = Screen.Resolution }
+            MenuRow("Camera resolution", if (picked == 0) "All on Auto" else "$picked set by hand", opens = true) { screen = Screen.Resolution }
+            SectionHeader("Display")
             MenuRow("Live tile cap", "${config.tileCap}   (lower it if tiles fail on this TV)") {
                 app.store.update { it.copy(tileCap = next(Layouts.ALL, it.tileCap)) }
             }
@@ -323,6 +339,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 app.store.update { it.copy(layout = next(Layouts.allowed(it.tileCap), it.layout)) }
             }
+            MenuRow("Screen details", if (config.showDetails) "Shown in full screen and playback. OK to hide" else "Hidden in full screen and playback. OK to show") {
+                app.store.update { it.copy(showDetails = !it.showDetails) }
+            }
+            MenuRow("Focus color", "${config.focusColor.label}. OK to change") {
+                app.store.update { it.copy(focusColor = FocusColor.entries[(it.focusColor.ordinal + 1) % FocusColor.entries.size]) }
+            }
+            SectionHeader("System")
             val found = update
             MenuRow(
                 "App update",
