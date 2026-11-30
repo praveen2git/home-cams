@@ -37,13 +37,40 @@ drops its private colour list (`PanelTopFill`, `LiveBadgeFill` and the rest).
 | `TextHigh` | `#E5E5E5` | main text |
 | `TextMid` | `#A3A3A3` | quiet text, values |
 | `TextLow` | `#6B7280` | hints, ruler labels |
-| `Accent` | `#22C55E` | focus, tile numbers, LIVE and PLAYBACK |
+| `Accent` | from the Focus color setting (default `#22C55E`) | focus, tile numbers, LIVE and PLAYBACK |
 | `Warn` | `#F59E0B` | PAUSED, PTZ, warnings |
 | `Danger` | `#EF4444` | errors, NO SIGNAL, NO RECORDING |
 
-Badges use a dark fill with light text of the same colour family (green
-`#14532D`/`#86EFAC`, amber `#78350F`/`#FCD34D`, red `#7F1D1D`/`#FCA5A5`, grey
-`#262626`/`#A3A3A3`). Corners are square or 2 dp at most.
+Badges use a dark fill with light text of the same colour family (accent
+badge from the focus colour below, amber `#78350F`/`#FCD34D`, red
+`#7F1D1D`/`#FCA5A5`, grey `#262626`/`#A3A3A3`). Corners are square or 2 dp at
+most.
+
+### Focus color setting
+
+A new Settings row, **Focus color**, under Display. OK cycles through four
+choices. The choice is saved in the config.
+
+| Choice | Accent | Badge fill / text | Focused row fill |
+|--------|--------|-------------------|------------------|
+| Green (default) | `#22C55E` | `#14532D` / `#86EFAC` | `#14211A` |
+| Blue | `#3B82F6` | `#1E3A8A` / `#93C5FD` | `#111A2B` |
+| Cyan | `#06B6D4` | `#164E63` / `#67E8F9` | `#0F2126` |
+| White | `#E5E5E5` | `#404040` / `#F5F5F5` | `#1C1C1C` |
+
+- It changes: focus frames and edges, tile numbers, the selected tab mark,
+  LIVE and PLAYBACK badges, the Play/Pause button, the timeline's pick line,
+  flag and shaded band, good-news status lines.
+- It never changes: amber (`Warn`) for PAUSED, PTZ and warnings, and red
+  (`Danger`) for errors. Amber is not offered as a focus colour so that PTZ and
+  PAUSED always stand out.
+- Text drawn on an accent fill (the timeline flag) is black for every choice.
+- Code: `enum class FocusColor(label, accent, badgeFill, badgeText, rowFill)` in
+  `sources/Config.kt`. `Config` gets `focusColor: FocusColor = GREEN`, saved by
+  name. A missing or unknown name loads as Green. `Widgets.kt` holds the current
+  choice in one Compose state (`Theme.focus`), set from the config in
+  `MainActivity.App()`. `Accent` and the other accent values read from it, so a
+  change shows at once on every screen without a restart.
 
 Clock, tile numbers, stream details and the timeline use `FontFamily.Monospace`.
 Everything else uses the system font.
@@ -131,8 +158,9 @@ The keys and seek behaviour stay as today. The layout changes:
 - Same frame: `StatusBar` on top, `KeyBar` at the bottom. Tabs only on the three
   main pages. Sub-pages show a trail in the title ("Settings › Sources").
 - **Settings** is grouped under `SectionHeader`s: Cameras (Sources, Camera
-  resolution), Display (Live tile cap, Wall layout, Screen details), System
-  (App update). Same rows, same actions.
+  resolution), Display (Live tile cap, Wall layout, Screen details, Focus
+  color), System (App update). Same rows and actions, plus the new Focus color
+  row.
 - **Sources**: "Add an NVR or a camera" and "Find ONVIF cameras" stay on top,
   then a table with columns Name, Type, Address, Cameras.
 - **Playback tab**: a table with No., Camera and Recordings ("Last 14 days").
@@ -142,7 +170,8 @@ The keys and seek behaviour stay as today. The layout changes:
 
 ## Files
 
-- `ui/Widgets.kt` - colours and shared parts.
+- `sources/Config.kt` - `FocusColor` enum, `focusColor` field, save and load.
+- `ui/Widgets.kt` - colours, `Theme.focus`, shared parts.
 - `ui/WallScreen.kt` - tiles, labels, tabs in the key bar, new Down-to-tabs key.
 - `ui/CamPlayer.kt` - restyle the error, "Connecting..." and missing-login views.
 - `ui/FullScreen.kt` - bars, badges, PTZ frame.
@@ -154,8 +183,10 @@ The keys and seek behaviour stay as today. The layout changes:
 
 - `./gradlew testDebugUnitTest assembleRelease` must pass. Existing playback
   time tests stay. Add a test for any new pure helper (for example the date
-  box's day step and clamp).
+  box's day step and clamp). The config round-trip test covers `focusColor`,
+  and an unknown name loads as Green.
 - Walk the app on a TV emulator: wall (3 x 3 with a failed camera, tabs via
   Down), full screen (normal, PTZ, Screen details Hidden), playback (all three
-  dock rows, dock hidden), Settings, Sources, Edit source. Ask before installing
+  dock rows, dock hidden), Settings (cycle Focus color and check the wall,
+  full screen and playback follow it), Sources, Edit source. Ask before installing
   on a real TV.
