@@ -147,8 +147,10 @@ Everything else uses the system font.
   the PTZ keys.
 - The "small picture" note shows in amber and PTZ errors in red, at the right
   end of the key bar.
-- The bars do not fade out on their own. With Screen details = Hidden there are
-  no bars, unless PTZ mode is on or there is an error.
+- **Screen details setting:** the bars show when the camera opens and on any
+  key press, then hide on their own after the set time: 2, 5 (default) or 10
+  seconds, or "Always shown". The key that brings them back also does its job,
+  so nothing needs a second press. PTZ mode and an error keep the bars up.
 
 ## Playback (layout A: docked control strip)
 
@@ -187,8 +189,10 @@ order (see the key change below):
   this day" on the date box, "OK Press" on the buttons, "OK Play here" on the
   timeline while a time is picked and "OK Pause" or "OK Play" otherwise.
 - Dock hidden: a small console box top left with number, name, badge and time.
-  With Screen details = Hidden, nothing shows, except the PAUSED badge, so a
-  paused picture is never mistaken for a frozen one.
+  The dock and this box follow the same Screen details time: they hide that
+  long after the last key press, and any key brings them back. With "Always
+  shown" the box stays and the dock hides after 7 seconds as before. The PAUSED
+  badge always shows, so a paused picture is never mistaken for a frozen one.
 - Out of scope: real recording blocks from the NVR, timeline zoom.
 
 ## Settings and list pages
@@ -228,7 +232,7 @@ order (see the key change below):
   box's day step and clamp). The config round-trip test
   covers `focusColor`, and an unknown name loads as Blue.
 - Walk the app on a TV emulator: wall (3 x 3 with a failed camera, Down pages
-  to page 2, Up from the top row reaches the tabs), full screen (normal, PTZ, Screen details Hidden), playback (all three
+  to page 2, Up from the top row reaches the tabs), full screen (normal, PTZ, details hiding after the set time), playback (all three
   dock rows, dock hidden), Settings (cycle Focus color and check the wall,
   full screen and playback follow it), Sources, Edit source. Ask before installing
   on a real TV.

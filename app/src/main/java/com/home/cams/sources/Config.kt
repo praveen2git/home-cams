@@ -21,19 +21,25 @@ enum class FocusColor(val label: String, val accent: Long, val badgeFill: Long, 
     CYAN("Cyan", 0xFF06B6D4, 0xFF164E63, 0xFF67E8F9, 0xFF0F2126)
 }
 
+/** Choices for [Config.detailsSeconds]. 0 keeps the details up. */
+val DETAILS_SECONDS = listOf(0, 2, 5, 10)
+
 data class Config(
     val sources: List<Source> = emptyList(),
     /** Most live tiles on screen at once. */
     val tileCap: Int = 4,
     val layout: Int = 4,
-    /** Show the camera name, time and key help on top of full screen and playback video. */
-    val showDetails: Boolean = true,
+    /** Seconds the on-video details stay up after the last key press in full screen and playback. 0 keeps them up. */
+    val detailsSeconds: Int = 5,
     val focusColor: FocusColor = FocusColor.BLUE
 ) {
     /** The same config with the cap and layout forced into the allowed values. */
     fun fixed(): Config {
         val cap = Layouts.ALL.lastOrNull { it <= tileCap } ?: 1
-        return copy(tileCap = cap, layout = Layouts.allowed(cap).lastOrNull { it <= layout } ?: 1)
+        return copy(
+            tileCap = cap, layout = Layouts.allowed(cap).lastOrNull { it <= layout } ?: 1,
+            detailsSeconds = if (detailsSeconds in DETAILS_SECONDS) detailsSeconds else 5
+        )
     }
 }
 
@@ -61,7 +67,7 @@ object ConfigJson {
                     .put("quality", JSONObject().apply { s.quality.forEach { (ch, q) -> put(ch.toString(), q.name) } })
             )
         }
-        return JSONObject().put("sources", arr).put("tileCap", c.tileCap).put("layout", c.layout).put("showDetails", c.showDetails)
+        return JSONObject().put("sources", arr).put("tileCap", c.tileCap).put("layout", c.layout).put("detailsSeconds", c.detailsSeconds)
             .put("focusColor", c.focusColor.name).toString()
     }
 
@@ -93,7 +99,7 @@ object ConfigJson {
                 },
                 tileCap = o.optInt("tileCap", 4),
                 layout = o.optInt("layout", 4),
-                showDetails = o.optBoolean("showDetails", true),
+                detailsSeconds = o.optInt("detailsSeconds", 5),
                 focusColor = FocusColor.entries.firstOrNull { it.name == o.optString("focusColor") } ?: FocusColor.BLUE
             ).fixed()
         }.getOrDefault(Config())

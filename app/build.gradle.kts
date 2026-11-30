@@ -13,8 +13,8 @@ android {
         applicationId = "com.home.cams"
         minSdk = 24
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.1.14"
+        versionCode = 16
+        versionName = "0.1.15"
     }
 
     // Release key lives outside the repo; keystore.properties (git-ignored) points to it.

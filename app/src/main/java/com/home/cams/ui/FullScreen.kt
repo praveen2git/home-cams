@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -24,6 +25,7 @@ import com.home.cams.onvif.OnvifClient
 import com.home.cams.onvif.OnvifSoap
 import com.home.cams.sources.Cam
 import com.home.cams.sources.Quality
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -62,7 +64,8 @@ fun FullScreen(
     cams: List<Cam>,
     index: Int,
     onvif: OnvifClient,
-    showDetails: Boolean,
+    /** Seconds the bars stay up after the last key press. 0 keeps them up. */
+    detailsSeconds: Int,
     onIndex: (Int) -> Unit,
     onPlayback: () -> Unit,
     onDetails: () -> Unit = {}
@@ -84,6 +87,16 @@ fun FullScreen(
         }
     }
     val token = cam.source.ptzToken.orEmpty()
+    // Counts key presses: any key brings the bars back, and they hide again after the set time.
+    var keyCount by remember { mutableIntStateOf(0) }
+    var detailsUp by remember { mutableStateOf(true) }
+    LaunchedEffect(keyCount, cam.id, detailsSeconds) {
+        detailsUp = true
+        if (detailsSeconds > 0) {
+            delay(detailsSeconds * 1000L)
+            detailsUp = false
+        }
+    }
 
     BackHandler(enabled = ptz) {
         send(OnvifSoap.ptzStop(token))
@@ -93,6 +106,7 @@ fun FullScreen(
         val native = e.nativeKeyEvent
         val code = native.keyCode
         val down = native.action == KeyEvent.ACTION_DOWN
+        if (down) keyCount++
         if (ptz) {
             val move = ptzMove(code) ?: return@KeyBox false
             if (!down) send(OnvifSoap.ptzStop(token))
@@ -134,7 +148,7 @@ fun FullScreen(
         )
         if (ptz) Box(Modifier.fillMaxSize().border(3.dp, Warn))
         // PTZ mode and errors always show, so hidden details never hide a problem or a mode the user is in.
-        if (showDetails || ptz || status != null) {
+        if (detailsUp || ptz || status != null) {
             // The bars lie on top of the video, so the picture is not shrunk.
             StatusBar(Modifier.align(Alignment.TopCenter), overVideo = true, fullClock = false) {
                 Label("%02d".format(index + 1), size = 16, color = Accent, weight = FontWeight.Bold, mono = true, maxLines = 1)

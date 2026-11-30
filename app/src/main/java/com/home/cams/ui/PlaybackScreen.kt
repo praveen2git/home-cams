@@ -161,10 +161,11 @@ fun PlaybackTab(cams: List<Cam>, onTab: (Tab) -> Unit, onOpen: (Int) -> Unit) {
 /**
  * Recorded video with a control dock under it: a date box, jump buttons and a 24-hour ruler. The dock hides on its own while the
  * video plays, and the video then fills the screen. [number] is the camera's place in the whole list, from 1.
+ * [detailsSeconds] is how long the dock and the on-video details stay up after the last key press. 0 keeps the details up.
  * There is no speed control (Media3 RTSP has no Scale header), so seeking restarts the stream at the new time.
  */
 @Composable
-fun PlaybackScreen(cam: Cam, number: Int, showDetails: Boolean) {
+fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
     val initialNow = remember { LocalDateTime.now() }
     var playingStart by remember(cam.id) { mutableStateOf(defaultPlaybackStart(initialNow)) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -210,8 +211,18 @@ fun PlaybackScreen(cam: Cam, number: Int, showDetails: Boolean) {
     // Hide the dock while video is playing and the user is idle.
     LaunchedEffect(hudVisible, lastInteractionMs, paused, scrubbing, playbackState) {
         if (!hudVisible || paused || scrubbing || playbackState != Player.STATE_READY) return@LaunchedEffect
-        delay(HUD_HIDE_MS)
+        delay(if (detailsSeconds > 0) detailsSeconds * 1000L else HUD_HIDE_MS)
         hudVisible = false
+    }
+
+    // The on-video details come back on any key press and hide again after the set time.
+    var infoUp by remember { mutableStateOf(true) }
+    LaunchedEffect(lastInteractionMs, detailsSeconds) {
+        infoUp = true
+        if (detailsSeconds > 0) {
+            delay(detailsSeconds * 1000L)
+            infoUp = false
+        }
     }
 
     fun noteInteraction() {
@@ -358,7 +369,7 @@ fun PlaybackScreen(cam: Cam, number: Int, showDetails: Boolean) {
                     onPlayer = { player = it }
                 )
                 // With the details hidden and the dock closed only PAUSED shows, so a paused picture never looks frozen.
-                val showInfo = hudVisible || showDetails
+                val showInfo = hudVisible || infoUp
                 if (showInfo || paused) {
                     Row(
                         Modifier

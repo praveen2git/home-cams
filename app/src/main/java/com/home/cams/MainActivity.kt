@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.home.cams.onvif.OnvifProfileStream
 import com.home.cams.sources.Brand
 import com.home.cams.sources.Cam
+import com.home.cams.sources.DETAILS_SECONDS
 import com.home.cams.sources.FocusColor
 import com.home.cams.sources.Layouts
 import com.home.cams.sources.Quality
@@ -126,13 +127,13 @@ class MainActivity : ComponentActivity() {
             // A camera can vanish while it is open (its source was deleted): go back to the wall.
             Screen.Full -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else {
                 FullScreen(
-                    cams, wall.selected, app.onvif, config.showDetails,
+                    cams, wall.selected, app.onvif, config.detailsSeconds,
                     onIndex = { selected = it },
                     onPlayback = { screen = Screen.Playback(Screen.Full) },
                     onDetails = { screen = Screen.CameraDetails(cams[wall.selected].id, Screen.Full) }
                 )
             }
-            is Screen.Playback -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else PlaybackScreen(cams[wall.selected], wall.selected + 1, config.showDetails)
+            is Screen.Playback -> if (cams.isEmpty()) SideEffect { screen = Screen.Wall } else PlaybackScreen(cams[wall.selected], wall.selected + 1, config.detailsSeconds)
             Screen.PlaybackList -> PlaybackTab(cams, ::open) {
                 selected = it
                 screen = Screen.Playback(Screen.PlaybackList)
@@ -339,8 +340,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 app.store.update { it.copy(layout = next(Layouts.allowed(it.tileCap), it.layout)) }
             }
-            MenuRow("Screen details", if (config.showDetails) "Shown in full screen and playback. OK to hide" else "Hidden in full screen and playback. OK to show") {
-                app.store.update { it.copy(showDetails = !it.showDetails) }
+            MenuRow(
+                "Screen details",
+                if (config.detailsSeconds == 0) "Always shown in full screen and playback. OK to change"
+                else "Hide after ${config.detailsSeconds} seconds in full screen and playback. OK to change"
+            ) {
+                app.store.update { it.copy(detailsSeconds = next(DETAILS_SECONDS, it.detailsSeconds)) }
             }
             MenuRow("Focus color", "${config.focusColor.label}. OK to change") {
                 app.store.update { it.copy(focusColor = FocusColor.entries[(it.focusColor.ordinal + 1) % FocusColor.entries.size]) }
