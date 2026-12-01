@@ -67,4 +67,24 @@ class PlaybackTimeTest {
         assertEquals(LocalDateTime.of(2026, 11, 22, 9, 56, 30), livePlaybackTime(start, 90_000L, now))
         assertEquals(now, livePlaybackTime(start, 10 * 60_000L, now))
     }
+
+    @Test
+    fun stepSecondsTime_shiftsBySecondsAndClampsToWindow() {
+        val current = LocalDateTime.of(2026, 11, 22, 9, 58, 30)
+        assertEquals(LocalDateTime.of(2026, 11, 22, 9, 58, 20), stepSecondsTime(current, -10L, now))
+        assertEquals(LocalDateTime.of(2026, 11, 22, 9, 58, 50), stepSecondsTime(current, 20L, now))
+        // Forward past now - 1m clamps to 09:59:00.
+        assertEquals(LocalDateTime.of(2026, 11, 22, 9, 59, 0), stepSecondsTime(current, 90L, now))
+    }
+
+    @Test
+    fun amPmFormatting_formatsMinutesHoursAndDeltas() {
+        assertEquals("12:00 AM", formatPlaybackMinute(0))
+        assertEquals("12:05 PM", formatPlaybackMinute(12 * 60 + 5))
+        assertEquals("5:13 PM", formatPlaybackMinute(17 * 60 + 13))
+        assertEquals("11:59 PM", formatPlaybackMinute(23 * 60 + 59))
+        assertEquals(listOf("12a", "3a", "12p", "3p", "12a"), listOf(0, 3, 12, 15, 24).map(::rulerHourLabel))
+        assertEquals("-20s", formatSeekDelta(-20L))
+        assertEquals("+10s", formatSeekDelta(10L))
+    }
 }

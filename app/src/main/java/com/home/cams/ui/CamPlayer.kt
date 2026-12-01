@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -447,14 +448,14 @@ fun CamPlayer(
     hardware: Boolean = true,
     errorText: (PlaybackException) -> String = ::cameraErrorText,
     /** The red heading over a failure's reason. */
-    errorTitle: String = "NO SIGNAL",
+    errorTitle: String = "No signal",
     onInfo: (StreamInfo) -> Unit = {},
     onPlayer: (ExoPlayer?) -> Unit = {},
     onState: (CamState) -> Unit = {}
 ) {
     if (uri.isBlank()) {
         LaunchedEffect(Unit) { onState(CamState.FAILED) }
-        Notice(modifier, "LOGIN NEEDED", Warn, "Open Settings > Sources and enter this camera's login")
+        Notice(modifier, "Login needed", Warn, "Open Settings > Sources and enter this camera's login")
         return
     }
     val context = LocalContext.current
@@ -562,7 +563,11 @@ fun CamPlayer(
         when (state) {
             CamState.LIVE -> {}
             // Still text: a ticking one on every waiting tile costs a cheap TV for nothing.
-            CamState.CONNECTING -> Label("Connecting...", Modifier.background(Scrim).padding(horizontal = 8.dp, vertical = 4.dp), size = 13)
+            CamState.CONNECTING -> Label(
+                "Connecting...",
+                Modifier.background(Scrim, ChipShape).border(1.dp, BorderSubtle, ChipShape).padding(horizontal = 12.dp, vertical = 4.dp),
+                size = 12, color = TextHigh
+            )
             CamState.FAILED -> Notice(Modifier, errorTitle, Danger, error.orEmpty())
         }
     }

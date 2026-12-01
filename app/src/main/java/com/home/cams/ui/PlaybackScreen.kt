@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,9 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -49,17 +54,18 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.roundToInt
 
 const val PLAYBACK_DAYS = 14
+const val QUICK_SEEK_SECONDS = 10L
 private const val DAY_MINUTES = 24 * 60
 private const val HUD_HIDE_MS = 7_000L
+private const val SEEK_DEBOUNCE_MS = 450L
 
-private val DATE_TEXT = DateTimeFormatter.ofPattern("EEE d MMM")
-private val SHORT_DATE_TEXT = DateTimeFormatter.ofPattern("d MMM")
-private val FULL_TEXT = DateTimeFormatter.ofPattern("EEE d MMM HH:mm:ss")
-
-private val TrackFill = Color(0xFF1A1A1A)
+private val DATE_TEXT = DateTimeFormatter.ofPattern("EEE d MMM", Locale.US)
+private val SHORT_DATE_TEXT = DateTimeFormatter.ofPattern("d MMM", Locale.US)
+private val TIME_ONLY_TEXT = DateTimeFormatter.ofPattern("h:mm:ss a", Locale.US)
 
 /** The dock's rows, from the top of the screen down. */
 private enum class PlaybackRow { DATES, CONTROLS, TIMELINE }
@@ -113,6 +119,39 @@ fun scrubStepMinutes(repeatCount: Int): Int = when {
 fun livePlaybackTime(start: LocalDateTime, positionMs: Long, now: LocalDateTime): LocalDateTime =
     minOf(start.plusSeconds((positionMs / 1000).coerceAtLeast(0L)), now)
 
+/** Clamps [target] into the 14-day playback window ending 1 minute before [now]. */
+fun clampPlaybackTarget(target: LocalDateTime, now: LocalDateTime): LocalDateTime {
+    val bounded = minOf(target, now.minusMinutes(1))
+    val oldest = now.toLocalDate().minusDays((PLAYBACK_DAYS - 1).toLong()).atStartOfDay()
+    return if (bounded.isBefore(oldest)) oldest else bounded
+}
+
+/** Shifts [current] by [deltaSeconds] and keeps it inside the valid playback window. */
+fun stepSecondsTime(current: LocalDateTime, deltaSeconds: Long, now: LocalDateTime): LocalDateTime =
+    clampPlaybackTarget(current.plusSeconds(deltaSeconds), now)
+
+/** Formats a minute-of-day (0..1439) as 12-hour AM/PM text such as "5:13 PM". */
+fun formatPlaybackMinute(minute: Int): String {
+    val safe = minute.coerceIn(0, DAY_MINUTES - 1)
+    val h24 = safe / 60
+    val m = safe % 60
+    val h12 = when (val mod = h24 % 12) { 0 -> 12; else -> mod }
+    val ampm = if (h24 < 12) "AM" else "PM"
+    return "%d:%02d %s".format(Locale.US, h12, m, ampm)
+}
+
+/** Short AM/PM label for ruler ticks (0, 3, ..., 24). */
+fun rulerHourLabel(hour: Int): String = when {
+    hour % 24 == 0 -> "12a"
+    hour == 12 -> "12p"
+    hour < 12 -> "${hour}a"
+    else -> "${hour - 12}p"
+}
+
+/** Formats a pending second-level seek delta such as "-20s" or "+10s". */
+fun formatSeekDelta(deltaSeconds: Long): String =
+    if (deltaSeconds >= 0) "+${deltaSeconds}s" else "${deltaSeconds}s"
+
 /** The date box's next day: one day [older] or one day newer, kept inside the 14-day window. */
 fun stepDay(daysBack: Int, older: Boolean): Int =
     (daysBack + if (older) 1 else -1).coerceIn(0, PLAYBACK_DAYS - 1)
@@ -148,19 +187,24 @@ fun PlaybackTab(cams: List<Cam>, onTab: (Tab) -> Unit, onOpen: (Int) -> Unit) {
         onTab = onTab,
         statusColor = if (list.isEmpty()) Warn else TextMid
     ) {
-        if (list.isNotEmpty()) TableHeader(TAB_COLUMNS, TAB_WEIGHTS)
-        list.forEachIndexed { i, (index, cam) ->
-            TableRow(
-                listOf("%02d".format(index + 1), cam.name, "Last $PLAYBACK_DAYS days"), TAB_WEIGHTS,
-                if (i == 0) Modifier.focusRequester(first) else Modifier
-            ) { onOpen(index) }
+        if (list.isNotEmpty()) {
+            SectionCard {
+                TableHeader(TAB_COLUMNS, TAB_WEIGHTS)
+                list.forEachIndexed { i, (index, cam) ->
+                    TableRow(
+                        listOf("%02d".format(index + 1), cam.name, "Last $PLAYBACK_DAYS days"), TAB_WEIGHTS,
+                        if (i == 0) Modifier.focusRequester(first) else Modifier
+                    ) { onOpen(index) }
+                }
+            }
         }
     }
 }
 
 /**
- * Recorded video with a control dock under it: a date box, jump buttons and a 24-hour ruler. The dock hides on its own while the
- * video plays, and the video then fills the screen. [number] is the camera's place in the whole list, from 1.
+ * Recorded video with a control dock laid over the bottom: a date box, jump buttons and a 24-hour ruler. The dock sits
+ * on top of the video (`PanelOverVideo`) and hides on its own while the video plays, so the video never resizes.
+ * [number] is the camera's place in the whole list, from 1.
  * [detailsSeconds] is how long the dock and the on-video details stay up after the last key press. 0 keeps the details up.
  * There is no speed control (Media3 RTSP has no Scale header), so seeking restarts the stream at the new time.
  */
@@ -181,10 +225,12 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
     var draftMinute by remember(cam.id) { mutableIntStateOf(playingStart.hour * 60 + playingStart.minute) }
     var scrubbing by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var pendingSeekTarget by remember(cam.id) { mutableStateOf<LocalDateTime?>(null) }
+    var pendingSeekDeltaSec by remember(cam.id) { mutableLongStateOf(0L) }
 
     val now = LocalDateTime.now()
     val today = now.toLocalDate()
-    val currentPlayTime = livePlaybackTime(playingStart, positionMs, now)
+    val currentPlayTime = pendingSeekTarget ?: livePlaybackTime(playingStart, positionMs, now)
     val isReady = playbackState == Player.STATE_READY
 
     // Poll player progress so the on-screen time and the ruler's playing line keep moving.
@@ -231,14 +277,32 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
 
     fun seekTo(target: LocalDateTime) {
         val currentNow = LocalDateTime.now()
-        val bounded = minOf(target, currentNow.minusMinutes(1))
-        val oldest = currentNow.toLocalDate().minusDays((PLAYBACK_DAYS - 1).toLong()).atStartOfDay()
-        val clamped = if (bounded.isBefore(oldest)) oldest else bounded
+        val clamped = clampPlaybackTarget(target, currentNow)
+        pendingSeekTarget = null
+        pendingSeekDeltaSec = 0L
         paused = false
         scrubbing = false
         playingStart = clamped
         draftDay = daysBackFor(currentNow.toLocalDate(), clamped.toLocalDate())
         draftMinute = clamped.hour * 60 + clamped.minute
+        noteInteraction()
+    }
+
+    // Debounce Left/Right second nudges when the dock is closed so repeated clicks drag cleanly without reconnecting each tap.
+    LaunchedEffect(pendingSeekTarget) {
+        val target = pendingSeekTarget ?: return@LaunchedEffect
+        delay(SEEK_DEBOUNCE_MS)
+        seekTo(target)
+    }
+
+    fun nudgeSeconds(seconds: Long) {
+        val currentNow = LocalDateTime.now()
+        val base = pendingSeekTarget ?: livePlaybackTime(playingStart, player?.currentPosition ?: positionMs, currentNow)
+        val target = stepSecondsTime(base, seconds, currentNow)
+        pendingSeekTarget = target
+        pendingSeekDeltaSec += seconds
+        draftDay = daysBackFor(currentNow.toLocalDate(), target.toLocalDate())
+        draftMinute = target.hour * 60 + target.minute
         noteInteraction()
     }
 
@@ -296,8 +360,8 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
 
         if (!hudVisible) {
             when (code) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> jumpBy(-1L)
-                KeyEvent.KEYCODE_DPAD_RIGHT -> jumpBy(1L)
+                KeyEvent.KEYCODE_DPAD_LEFT -> nudgeSeconds(-QUICK_SEEK_SECONDS)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> nudgeSeconds(QUICK_SEEK_SECONDS)
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
@@ -354,123 +418,161 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
         }
         true
     }) {
-        Column(Modifier.fillMaxSize()) {
-            // The video box stays in this place whether the dock is open or not, so the player is never rebuilt.
-            // shortcut: the video changes size when the dock opens and hides. If a low-end TV flashes or stutters on
-            // that, lay the dock on top of the video (PanelOverVideo) as full screen does.
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                // A new start time gives a new address, so the player restarts there.
-                CamPlayer(
-                    cam.playbackUri(playingStart).orEmpty(),
-                    tile = false,
-                    modifier = Modifier.fillMaxSize(),
-                    errorText = { "No recording at this time" },
-                    errorTitle = "NO RECORDING",
-                    onPlayer = { player = it }
-                )
-                // With the details hidden and the dock closed only PAUSED shows, so a paused picture never looks frozen.
-                val showInfo = hudVisible || infoUp
-                if (showInfo || paused) {
-                    Row(
-                        Modifier
-                            .padding(start = SafeX, top = SafeY)
-                            .background(Scrim)
-                            .clickable(remember { MutableInteractionSource() }, indication = null) {
-                                hudVisible = true
-                                noteInteraction()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showInfo) {
-                            Label("%02d".format(number), size = 14, color = Accent, weight = FontWeight.SemiBold, mono = true)
-                            Label(cam.name, size = 14, color = TextHigh, weight = FontWeight.Medium)
+        // Video stays full screen in the bottom layer; the dock sits in an overlay layer above it so the player never resizes.
+        Box(Modifier.fillMaxSize()) {
+            // A new start time gives a new address, so the player restarts there.
+            CamPlayer(
+                cam.playbackUri(playingStart).orEmpty(),
+                tile = false,
+                modifier = Modifier.fillMaxSize(),
+                errorText = { "No recording at this time" },
+                errorTitle = "No recording",
+                onPlayer = { player = it }
+            )
+            // Top gradient and compact status chip. With details hidden and dock closed only Paused shows.
+            val showInfo = hudVisible || infoUp
+            if (showInfo || paused) {
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(92.dp).topVideoScrim())
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = SafeX, top = SafeY)
+                        .clip(ControlShape)
+                        .background(Scrim)
+                        .border(1.dp, BorderSubtle, ControlShape)
+                        .clickable(remember { MutableInteractionSource() }, indication = null) {
+                            hudVisible = true
+                            noteInteraction()
                         }
-                        when {
-                            paused -> Badge("PAUSED", BadgeKind.WARN)
-                            isReady -> Badge("PLAYBACK", BadgeKind.ACCENT)
-                            hasError -> Badge("NO RECORDING", BadgeKind.DANGER)
-                            else -> Badge("LOADING", BadgeKind.GREY)
-                        }
-                        // The dock shows the time itself, so it is only repeated here when the dock is hidden.
-                        if (showInfo && !hudVisible) Label(currentPlayTime.format(FULL_TEXT), size = 14, color = TextHigh, mono = true)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showInfo) {
+                        Label("%02d".format(number), size = 13, color = Accent, weight = FontWeight.SemiBold, mono = true)
+                        Label(cam.name, size = 13, color = TextHigh, weight = FontWeight.Medium)
+                    }
+                    when {
+                        paused -> Badge("Paused", BadgeKind.WARN)
+                        isReady -> Badge("Playback", BadgeKind.ACCENT, dot = true)
+                        hasError -> Badge("No recording", BadgeKind.DANGER)
+                        else -> Badge("Loading", BadgeKind.GREY)
+                    }
+                    // The dock shows the time itself, so it is only repeated here when the dock is hidden.
+                    if (showInfo && !hudVisible) {
+                        Label(currentPlayTime.format(TIME_ONLY_TEXT), size = 13, color = TextHigh, weight = FontWeight.Medium, mono = true)
                     }
                 }
             }
 
+            // Minimal seek chip when dragging seconds with Left/Right while the dock stays closed.
+            val pendingTarget = pendingSeekTarget
+            if (!hudVisible && pendingTarget != null) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = SafeY)
+                        .clip(ControlShape)
+                        .background(Scrim)
+                        .border(1.dp, BorderSubtle, ControlShape)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Label(formatSeekDelta(pendingSeekDeltaSec), size = 15, color = Accent, weight = FontWeight.SemiBold, mono = true)
+                    Label(pendingTarget.format(TIME_ONLY_TEXT), size = 15, color = TextHigh, weight = FontWeight.Medium, mono = true)
+                }
+            }
+
             if (hudVisible) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(180.dp).bottomVideoScrim())
                 Column(
                     Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = SafeX, vertical = SafeY)
                         .fillMaxWidth()
-                        .background(Panel)
-                        .drawBehind { drawRect(Line, size = Size(size.width, 1.dp.toPx())) }
-                        .padding(horizontal = SafeX, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(CardShape)
+                        .background(PanelOverVideo)
+                        .border(1.dp, BorderSubtle, CardShape)
                 ) {
-                    val maxMin = maxMinuteForDay(today, draftDay, now)
-                    val playingSameDay = currentPlayTime.toLocalDate() == today.minusDays(draftDay.toLong())
-                    val playingMinute = (currentPlayTime.hour * 60 + currentPlayTime.minute).coerceIn(0, DAY_MINUTES - 1)
-
-                    DateBox(
-                        text = dayLabel(today, draftDay),
-                        focused = focusRow == PlaybackRow.DATES,
-                        canOlder = draftDay < PLAYBACK_DAYS - 1,
-                        canNewer = draftDay > 0,
-                        onStep = { older ->
-                            focusRow = PlaybackRow.DATES
-                            changeDay(older)
-                        }
-                    )
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        QUICK_CONTROLS.forEachIndexed { idx, item ->
-                            val playPause = item.minutes == 0L
-                            TransportButton(
-                                text = if (playPause) (if (paused) "Play" else "Pause") else item.label,
-                                focused = focusRow == PlaybackRow.CONTROLS && controlIndex == idx,
-                                big = playPause,
-                                onClick = {
-                                    focusRow = PlaybackRow.CONTROLS
-                                    controlIndex = idx
-                                    if (playPause) togglePause() else jumpBy(item.minutes)
+                        val maxMin = maxMinuteForDay(today, draftDay, now)
+                        val playingSameDay = currentPlayTime.toLocalDate() == today.minusDays(draftDay.toLong())
+                        val playingMinute = (currentPlayTime.hour * 60 + currentPlayTime.minute).coerceIn(0, DAY_MINUTES - 1)
+
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DateBox(
+                                text = dayLabel(today, draftDay),
+                                focused = focusRow == PlaybackRow.DATES,
+                                canOlder = draftDay < PLAYBACK_DAYS - 1,
+                                canNewer = draftDay > 0,
+                                onStep = { older ->
+                                    focusRow = PlaybackRow.DATES
+                                    changeDay(older)
                                 }
                             )
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                QUICK_CONTROLS.forEachIndexed { idx, item ->
+                                    val playPause = item.minutes == 0L
+                                    TransportButton(
+                                        text = if (playPause) (if (paused) "Play" else "Pause") else item.label,
+                                        focused = focusRow == PlaybackRow.CONTROLS && controlIndex == idx,
+                                        big = playPause,
+                                        onClick = {
+                                            focusRow = PlaybackRow.CONTROLS
+                                            controlIndex = idx
+                                            if (playPause) togglePause() else jumpBy(item.minutes)
+                                        }
+                                    )
+                                }
+                            }
+                            Label(
+                                currentPlayTime.format(TIME_ONLY_TEXT),
+                                size = 16, color = TextHigh, weight = FontWeight.SemiBold, mono = true, maxLines = 1
+                            )
                         }
-                        Spacer(Modifier.weight(1f))
-                        Label(currentPlayTime.format(FULL_TEXT), size = 22, color = TextHigh, weight = FontWeight.Medium, mono = true, maxLines = 1)
-                    }
 
-                    Ruler(
-                        draftMinute = draftMinute,
-                        maxMinute = maxMin,
-                        playingMinute = playingMinute.takeIf { playingSameDay },
-                        focused = focusRow == PlaybackRow.TIMELINE,
-                        onSelectMinute = { minute ->
-                            focusRow = PlaybackRow.TIMELINE
-                            seekTo(clampPlaybackTime(today, draftDay, minute, LocalDateTime.now()))
-                        }
+                        Ruler(
+                            draftMinute = draftMinute,
+                            maxMinute = maxMin,
+                            playingMinute = playingMinute.takeIf { playingSameDay },
+                            focused = focusRow == PlaybackRow.TIMELINE,
+                            onSelectMinute = { minute ->
+                                focusRow = PlaybackRow.TIMELINE
+                                seekTo(clampPlaybackTime(today, draftDay, minute, LocalDateTime.now()))
+                            }
+                        )
+                    }
+                    // The OK hint says what OK does on the focused row.
+                    val okText = when (focusRow) {
+                        PlaybackRow.DATES -> "Play this day"
+                        PlaybackRow.CONTROLS -> "Press"
+                        PlaybackRow.TIMELINE -> if (scrubbing) "Play here" else if (paused) "Play" else "Pause"
+                    }
+                    KeyBar(
+                        listOf(
+                            KEY_UP_DOWN to "Row",
+                            "$KEY_LEFT$KEY_RIGHT" to "Adjust",
+                            "OK" to okText,
+                            "RW FF" to "-10m +10m",
+                            "Back" to "Hide"
+                        ),
+                        embedded = true
                     )
                 }
-                // The OK hint says what OK does on the focused row.
-                val okText = when (focusRow) {
-                    PlaybackRow.DATES -> "Play this day"
-                    PlaybackRow.CONTROLS -> "Press"
-                    PlaybackRow.TIMELINE -> if (scrubbing) "Play here" else if (paused) "Play" else "Pause"
-                }
-                KeyBar(
-                    listOf(
-                        KEY_UP_DOWN to "Date / buttons / timeline",
-                        "$KEY_LEFT$KEY_RIGHT" to "Change",
-                        "OK" to okText,
-                        "RW FF" to "-10m +10m",
-                        "Back" to "Hide"
-                    )
-                )
             }
         }
     }
@@ -481,45 +583,58 @@ fun PlaybackScreen(cam: Cam, number: Int, detailsSeconds: Int) {
 private fun DateBox(text: String, focused: Boolean, canOlder: Boolean, canNewer: Boolean, onStep: (older: Boolean) -> Unit) {
     Row(
         Modifier
-            .border(if (focused) 2.dp else 1.dp, if (focused) Accent else Line)
+            .clip(ControlShape)
+            .background(if (focused) Color(Theme.focus.badgeFill).copy(alpha = 0.85f) else ControlFill)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Accent else BorderSubtle, ControlShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Label(
             KEY_LEFT, Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { onStep(true) },
-            size = 13, color = if (canOlder) TextHigh else Line
+            size = 11, color = if (canOlder) TextHigh else TextLow
         )
-        Label(text, Modifier.width(150.dp), size = 15, color = if (focused) Accent else TextHigh, weight = FontWeight.Medium, align = TextAlign.Center, maxLines = 1)
+        Label(text, Modifier.widthIn(min = 100.dp), size = 12, color = TextHigh, weight = FontWeight.Medium, align = TextAlign.Center, maxLines = 1)
         Label(
             KEY_RIGHT, Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { onStep(false) },
-            size = 13, color = if (canNewer) TextHigh else Line
+            size = 11, color = if (canNewer) TextHigh else TextLow
         )
     }
 }
 
-/** A jump button. The [big] one is Play/Pause, in the accent colour. */
+/** A jump control button. The [big] one is Play/Pause, in the accent colour. */
 @Composable
 private fun TransportButton(text: String, focused: Boolean, big: Boolean, onClick: () -> Unit) {
+    val fill = when {
+        big -> Color(Theme.focus.badgeFill)
+        focused -> Color(Theme.focus.badgeFill).copy(alpha = 0.85f)
+        else -> ControlFill
+    }
+    val borderColor = when {
+        focused -> Accent
+        big -> Accent.copy(alpha = 0.55f)
+        else -> BorderSubtle
+    }
     Box(
         Modifier
+            .then(if (big) Modifier.defaultMinSize(minWidth = 76.dp) else Modifier)
+            .clip(ControlShape)
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .background(if (big) Color(Theme.focus.badgeFill) else Color.Transparent)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Accent else Line)
-            .padding(horizontal = if (big) 24.dp else 16.dp, vertical = if (big) 8.dp else 6.dp),
+            .background(fill)
+            .border(if (focused) 2.dp else 1.dp, borderColor, ControlShape)
+            .padding(horizontal = if (big) 16.dp else 12.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Label(
-            text, size = if (big) 15 else 13, mono = !big, maxLines = 1,
-            color = if (big) Color(Theme.focus.badgeText) else if (focused) Accent else TextHigh,
-            weight = if (big || focused) FontWeight.SemiBold else FontWeight.Normal
+            text, size = 12, mono = !big, maxLines = 1,
+            color = if (big) Color(Theme.focus.badgeText) else TextHigh,
+            weight = if (big || focused) FontWeight.SemiBold else FontWeight.Medium
         )
     }
 }
 
 /**
- * The 24-hour ruler. The shaded band is the time that can be picked (the past, not the NVR's real recording list).
- * The white line is what plays now. The accent line with the time flag is where OK will jump.
+ * Compact 24-hour ruler with a rounded track, circular thumb, floating AM/PM chip and 3-hour markers.
  */
 @Composable
 private fun Ruler(
@@ -534,13 +649,17 @@ private fun Ruler(
     Box(
         Modifier
             .fillMaxWidth()
-            .border(if (focused) 2.dp else 1.dp, if (focused) accent else Line)
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .clip(ControlShape)
+            .background(if (focused) Color(0x9E14141A) else Color(0x5214141A))
+            .drawBehind {
+                if (focused) drawRect(accent, size = Size(3.dp.toPx(), size.height))
+            }
+            .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(58.dp)
+                .height(48.dp)
                 .pointerInput(maxMinute) {
                     detectTapGestures { offset ->
                         val fraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -553,47 +672,56 @@ private fun Ruler(
             val pick = (draftMinute.toFloat() / (DAY_MINUTES - 1)).coerceIn(0f, 1f)
             val playing = playingMinute?.let { (it.toFloat() / (DAY_MINUTES - 1)).coerceIn(0f, 1f) }
 
-            Label("24h", Modifier.align(Alignment.TopEnd), size = 10, color = TextLow, mono = true)
-
-            // The time flag over the pick line. It stops at the ends of the ruler.
-            val flagWidth = 48.dp
+            val flagWidth = 64.dp
             val flagPx = with(density) { flagWidth.toPx() }
             val flagX = (pick * widthPx - flagPx / 2f).coerceIn(0f, (widthPx - flagPx).coerceAtLeast(0f)).roundToInt()
             Label(
-                "%02d:%02d".format(draftMinute / 60, draftMinute % 60),
-                Modifier.offset { IntOffset(flagX, 0) }.width(flagWidth).background(accent).padding(vertical = 1.dp),
-                size = 11, color = Color.Black, weight = FontWeight.SemiBold, align = TextAlign.Center, mono = true
+                formatPlaybackMinute(draftMinute),
+                Modifier
+                    .offset { IntOffset(flagX, 0) }
+                    .width(flagWidth)
+                    .background(accent, KeyCapShape)
+                    .padding(vertical = 2.dp),
+                size = 10, color = Color.Black, weight = FontWeight.SemiBold, align = TextAlign.Center, mono = true, maxLines = 1
             )
 
-            // The band, the ticks and both lines in one draw call, not one box per tick.
             Box(
-                Modifier.padding(top = 20.dp).fillMaxWidth().height(22.dp).drawBehind {
-                    drawRect(TrackFill)
-                    drawRect(accent.copy(alpha = 0.25f), size = Size(size.width * available, size.height))
-                    val tick = 1.dp.toPx()
-                    for (i in 0..48) {
-                        // A tall tick on the hour, a short one on the half hour.
-                        val h = size.height * if (i % 2 == 0) 0.5f else 0.25f
-                        val x = (size.width - tick) * i / 48f
-                        drawRect(TextLow, Offset(x, size.height - h), Size(tick, h))
+                Modifier
+                    .padding(top = 20.dp)
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .drawBehind {
+                        val r = CornerRadius(size.height / 2f, size.height / 2f)
+                        drawRoundRect(Color(0x33FFFFFF), cornerRadius = r)
+                        drawRoundRect(accent.copy(alpha = 0.45f), size = Size(size.width * available, size.height), cornerRadius = r)
+                        if (playing != null) {
+                            val w = 2.dp.toPx()
+                            drawRect(TextHigh, Offset((size.width - w) * playing, 0f), Size(w, size.height))
+                        }
                     }
-                    if (playing != null) {
-                        val w = 2.dp.toPx()
-                        drawRect(TextHigh, Offset((size.width - w) * playing, 0f), Size(w, size.height))
-                    }
-                    val w = 3.dp.toPx()
-                    drawRect(accent, Offset((size.width - w) * pick, 0f), Size(w, size.height))
-                }
             )
 
-            val labelWidth = 20.dp
+            val thumbSize = 12.dp
+            val thumbPx = with(density) { thumbSize.toPx() }
+            val thumbX = (pick * widthPx - thumbPx / 2f).coerceIn(0f, (widthPx - thumbPx).coerceAtLeast(0f)).roundToInt()
+            val thumbY = with(density) { 17.dp.roundToPx() }
+            Box(
+                Modifier
+                    .offset { IntOffset(thumbX, thumbY) }
+                    .size(thumbSize)
+                    .background(accent, CircleShape)
+                    .border(2.dp, Color.White, CircleShape)
+            )
+
+            val labelWidth = 28.dp
             val labelPx = with(density) { labelWidth.toPx() }
-            val labelY = with(density) { 44.dp.roundToPx() }
-            for (hour in 0..24) {
+            val labelY = with(density) { 32.dp.roundToPx() }
+            for (hour in 0..24 step 3) {
+                val x = (widthPx * hour / 24f - labelPx / 2f).coerceIn(0f, (widthPx - labelPx).coerceAtLeast(0f)).roundToInt()
                 Label(
-                    "%02d".format(hour),
-                    Modifier.offset { IntOffset((widthPx * hour / 24f - labelPx / 2f).roundToInt(), labelY) }.width(labelWidth),
-                    size = 10, color = TextLow, align = TextAlign.Center, mono = true, maxLines = 1
+                    rulerHourLabel(hour),
+                    Modifier.offset { IntOffset(x, labelY) }.width(labelWidth),
+                    size = 10, color = TextHigh.copy(alpha = 0.78f), align = TextAlign.Center, mono = true, maxLines = 1
                 )
             }
         }

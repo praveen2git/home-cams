@@ -24,6 +24,9 @@ enum class FocusColor(val label: String, val accent: Long, val badgeFill: Long, 
 /** Choices for [Config.detailsSeconds]. 0 keeps the details up. */
 val DETAILS_SECONDS = listOf(0, 2, 5, 10)
 
+/** Choices for [Config.overlayOpacity], as percentages for bars and docks over video. */
+val OVERLAY_OPACITIES = listOf(40, 60, 82)
+
 data class Config(
     val sources: List<Source> = emptyList(),
     /** Most live tiles on screen at once. */
@@ -31,14 +34,17 @@ data class Config(
     val layout: Int = 4,
     /** Seconds the on-video details stay up after the last key press in full screen and playback. 0 keeps them up. */
     val detailsSeconds: Int = 5,
-    val focusColor: FocusColor = FocusColor.BLUE
+    val focusColor: FocusColor = FocusColor.BLUE,
+    /** Opacity percentage (0..100) for overlay bars and the playback dock. */
+    val overlayOpacity: Int = 60
 ) {
     /** The same config with the cap and layout forced into the allowed values. */
     fun fixed(): Config {
         val cap = Layouts.ALL.lastOrNull { it <= tileCap } ?: 1
         return copy(
             tileCap = cap, layout = Layouts.allowed(cap).lastOrNull { it <= layout } ?: 1,
-            detailsSeconds = if (detailsSeconds in DETAILS_SECONDS) detailsSeconds else 5
+            detailsSeconds = if (detailsSeconds in DETAILS_SECONDS) detailsSeconds else 5,
+            overlayOpacity = if (overlayOpacity in OVERLAY_OPACITIES) overlayOpacity else 60
         )
     }
 }
@@ -68,7 +74,7 @@ object ConfigJson {
             )
         }
         return JSONObject().put("sources", arr).put("tileCap", c.tileCap).put("layout", c.layout).put("detailsSeconds", c.detailsSeconds)
-            .put("focusColor", c.focusColor.name).toString()
+            .put("focusColor", c.focusColor.name).put("overlayOpacity", c.overlayOpacity).toString()
     }
 
     /** A missing or broken file gives the defaults. A source with an unknown brand is skipped. */
@@ -100,7 +106,8 @@ object ConfigJson {
                 tileCap = o.optInt("tileCap", 4),
                 layout = o.optInt("layout", 4),
                 detailsSeconds = o.optInt("detailsSeconds", 5),
-                focusColor = FocusColor.entries.firstOrNull { it.name == o.optString("focusColor") } ?: FocusColor.BLUE
+                focusColor = FocusColor.entries.firstOrNull { it.name == o.optString("focusColor") } ?: FocusColor.BLUE,
+                overlayOpacity = o.optInt("overlayOpacity", 60)
             ).fixed()
         }.getOrDefault(Config())
     }

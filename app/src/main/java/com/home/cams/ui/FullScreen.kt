@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
@@ -146,23 +149,25 @@ fun FullScreen(
             onInfo = { info = it },
             onState = { camState = it }
         )
-        if (ptz) Box(Modifier.fillMaxSize().border(3.dp, Warn))
+        if (ptz) Box(Modifier.fillMaxSize().border(3.dp, Warn, RoundedCornerShape(4.dp)))
         // PTZ mode and errors always show, so hidden details never hide a problem or a mode the user is in.
         if (detailsUp || ptz || status != null) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(92.dp).topVideoScrim())
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(92.dp).bottomVideoScrim())
             // The bars lie on top of the video, so the picture is not shrunk.
             StatusBar(Modifier.align(Alignment.TopCenter), overVideo = true, fullClock = false) {
                 Label("%02d".format(index + 1), size = 16, color = Accent, weight = FontWeight.SemiBold, mono = true, maxLines = 1)
                 Label(cam.name, size = 16, color = TextHigh, weight = FontWeight.Medium, maxLines = 1)
-                // LIVE only while there is a picture. A dead camera must never look live.
+                // Live only while there is a picture. A dead camera must never look live.
                 when (camState) {
-                    CamState.LIVE -> Badge("LIVE", BadgeKind.ACCENT)
-                    CamState.CONNECTING -> Badge("CONNECTING", BadgeKind.GREY)
-                    CamState.FAILED -> Badge("NO SIGNAL", BadgeKind.DANGER)
+                    CamState.LIVE -> Badge("Live", BadgeKind.ACCENT, dot = true)
+                    CamState.CONNECTING -> Badge("Connecting", BadgeKind.GREY)
+                    CamState.FAILED -> Badge("No signal", BadgeKind.DANGER)
                 }
                 if (ptz) Badge("PTZ", BadgeKind.WARN)
                 Label(
-                    listOf(if (small) "SUB" else "MAIN", info?.summary().orEmpty()).filter { it.isNotEmpty() }.joinToString(" "),
-                    Modifier.weight(1f), size = 13, mono = true, maxLines = 1
+                    listOf(if (small) "Sub" else "Main", info?.summary().orEmpty()).filter { it.isNotEmpty() }.joinToString(" · "),
+                    Modifier.weight(1f), size = 13, color = TextHigh, mono = true, maxLines = 1
                 )
             }
             val keys = if (ptz) {

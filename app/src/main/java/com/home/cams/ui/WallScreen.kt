@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.home.cams.sources.Cam
@@ -84,15 +85,22 @@ fun WallScreen(
             } else {
                 val rows = wall.layout / wall.columns
                 val shown = wall.visible.toList()
-                // The gaps show the Line colour behind the grid, so tiles touch with a thin line between them.
-                Column(Modifier.weight(1f).fillMaxWidth().background(Line), Arrangement.spacedBy(1.dp)) {
+                val tileShape = ControlShape
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                     for (row in 0 until rows) {
-                        Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(1.dp)) {
+                        Row(Modifier.fillMaxWidth().weight(1f), Arrangement.spacedBy(8.dp)) {
                             for (col in 0 until wall.columns) {
                                 val slot = row * wall.columns + col
                                 val index = shown.getOrNull(slot)
                                 // Empty boxes keep the tile sizes equal on a short last page.
-                                Box(Modifier.weight(1f).fillMaxHeight().background(Background)) {
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(tileShape)
+                                        .background(Panel)
+                                        .border(1.dp, BorderSubtle, tileShape)
+                                ) {
                                     if (index != null) {
                                         val cam = cams[index]
                                         // Keyed by camera, so a tile that stays on screen keeps its player.
@@ -114,9 +122,10 @@ fun WallScreen(
 
 @Composable
 private fun Tile(cam: Cam, number: Int, selected: Boolean, hardware: Boolean) {
-    Box(Modifier.fillMaxSize()) {
+    val tileShape = ControlShape
+    Box(Modifier.fillMaxSize().clip(tileShape)) {
         CamPlayer(cam.liveUri(sub = cam.quality.sub(tile = true)), tile = true, modifier = Modifier.fillMaxSize(), hardware = hardware)
-        TileLabel(number, cam.name, Modifier.align(Alignment.TopStart).padding(6.dp))
-        if (selected) Box(Modifier.fillMaxSize().border(2.dp, Accent))
+        TileLabel(number, cam.name, Modifier.align(Alignment.BottomStart).padding(8.dp))
+        if (selected) Box(Modifier.fillMaxSize().border(2.dp, Accent, tileShape))
     }
 }

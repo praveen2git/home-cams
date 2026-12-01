@@ -24,6 +24,7 @@ import com.home.cams.sources.Cam
 import com.home.cams.sources.DETAILS_SECONDS
 import com.home.cams.sources.FocusColor
 import com.home.cams.sources.Layouts
+import com.home.cams.sources.OVERLAY_OPACITIES
 import com.home.cams.sources.Quality
 import com.home.cams.sources.Source
 import com.home.cams.sources.Wall
@@ -37,6 +38,7 @@ import com.home.cams.ui.MenuRow
 import com.home.cams.ui.Page
 import com.home.cams.ui.PlaybackScreen
 import com.home.cams.ui.PlaybackTab
+import com.home.cams.ui.SectionCard
 import com.home.cams.ui.SectionHeader
 import com.home.cams.ui.SourcesScreen
 import com.home.cams.ui.StreamCache
@@ -75,8 +77,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Set before the first frame, so a saved focus colour never flashes the default first.
-        Theme.focus = (application as HomeCamsApp).store.config.focusColor
+        // Set before the first frame, so saved display settings never flash defaults first.
+        val initialConfig = (application as HomeCamsApp).store.config
+        Theme.focus = initialConfig.focusColor
+        Theme.overlayOpacity = initialConfig.overlayOpacity
         // Nothing is drawn in the background, so every player is released there.
         setContent { if (inFront) App() }
     }
@@ -98,7 +102,10 @@ class MainActivity : ComponentActivity() {
         val cams = remember(config.sources) { config.sources.cams() }
         val scope = rememberCoroutineScope()
         val wall = Wall(cams.size, config.layout, selected.coerceIn(0, (cams.size - 1).coerceAtLeast(0)))
-        SideEffect { Theme.focus = config.focusColor }
+        SideEffect {
+            Theme.focus = config.focusColor
+            Theme.overlayOpacity = config.overlayOpacity
+        }
 
         LaunchedEffect(Unit) {
             if (updateChecked) return@LaunchedEffect
@@ -196,19 +203,21 @@ class MainActivity : ComponentActivity() {
         val first = remember { FocusRequester() }
         LaunchedEffect(Unit) { if (cams.isNotEmpty()) first.requestFocus() }
         Page("Settings › Camera resolution", "Pick a camera to check its resolution, stream details and options") {
-            if (cams.isEmpty()) MenuRow("No cameras yet", "Add one in Sources", opens = true) { screen = Screen.Sources }
-            cams.forEachIndexed { i, cam ->
-                val mainUri = cam.liveUri(sub = false)
-                val subUri = cam.liveUri(sub = true)
-                val mainInfo = StreamCache.info[mainUri]?.summary().orEmpty()
-                val subInfo = StreamCache.info[subUri]?.summary().orEmpty()
-                val dims = listOfNotNull(
-                    mainInfo.takeIf { it.isNotEmpty() }?.let { "Main $it" },
-                    subInfo.takeIf { it.isNotEmpty() && subUri != mainUri }?.let { "Sub $it" }
-                ).joinToString(", ")
-                val value = listOfNotNull(cam.quality.label, dims.takeIf { it.isNotEmpty() }).joinToString("   |   ")
-                MenuRow(cam.name, value, if (i == 0) Modifier.focusRequester(first) else Modifier, opens = true) {
-                    screen = Screen.CameraDetails(cam.id, Screen.Resolution)
+            SectionCard {
+                if (cams.isEmpty()) MenuRow("No cameras yet", "Add one in Sources", opens = true) { screen = Screen.Sources }
+                cams.forEachIndexed { i, cam ->
+                    val mainUri = cam.liveUri(sub = false)
+                    val subUri = cam.liveUri(sub = true)
+                    val mainInfo = StreamCache.info[mainUri]?.summary().orEmpty()
+                    val subInfo = StreamCache.info[subUri]?.summary().orEmpty()
+                    val dims = listOfNotNull(
+                        mainInfo.takeIf { it.isNotEmpty() }?.let { "Main $it" },
+                        subInfo.takeIf { it.isNotEmpty() && subUri != mainUri }?.let { "Sub $it" }
+                    ).joinToString(", ")
+                    val value = listOfNotNull(cam.quality.label, dims.takeIf { it.isNotEmpty() }).joinToString(" · ")
+                    MenuRow(cam.name, value, if (i == 0) Modifier.focusRequester(first) else Modifier, opens = true) {
+                        screen = Screen.CameraDetails(cam.id, Screen.Resolution)
+                    }
                 }
             }
         }
@@ -255,64 +264,73 @@ class MainActivity : ComponentActivity() {
 
         Page(
             cam.name,
-            status ?: "${cam.source.brand.label}   |   ${cam.source.host}:${cam.source.rtspPort}   |   Large looks sharper but a cheap TV may not play many large tiles.",
+            status ?: "${cam.source.brand.label} · ${cam.source.host}:${cam.source.rtspPort} · Large looks sharper, small is easier on low-end TVs",
             statusColor = if (status == null) TextMid else if (failed) Danger else Accent
         ) {
-            MenuRow("Resolution", cam.quality.label, Modifier.focusRequester(first)) {
-                val next = Quality.entries[(cam.quality.ordinal + 1) % Quality.entries.size]
-                clearSmallOnly(cam.id)
-                app.store.update { c ->
-                    c.copy(sources = c.sources.map {
-                        if (it.id != cam.source.id) it
-                        else it.copy(quality = if (next == Quality.AUTO) it.quality - cam.channel else it.quality + (cam.channel to next))
-                    })
-                }
-            }
-            MenuRow("Check stream resolution", if (checking) "Checking..." else "Press OK to probe Main and Sub") {
-                checkAll()
-            }
-            val mainText = StreamCache.info[mainUri]?.summary()?.ifEmpty { null }
-                ?: StreamCache.errors[mainUri]
-                ?: "Not checked yet"
-            MenuRow("Main stream (Large)", mainText) { checkAll() }
-            val subText = if (sameStream) "Same as main stream"
-            else StreamCache.info[subUri]?.summary()?.ifEmpty { null }
-                ?: StreamCache.errors[subUri]
-                ?: "Not checked yet"
-            MenuRow("Sub stream (Small)", subText) { checkAll() }
-            MenuRow("Main address", maskCredentials(mainUri).ifEmpty { "Not set" }) {}
-            MenuRow("Sub address", if (sameStream) "Same as main address" else maskCredentials(subUri).ifEmpty { "Not set" }) {}
-            onvifProfiles.forEach { p ->
-                val prof = p.profile
-                val role = when (p.uri) {
-                    cam.source.mainUri -> "Large stream"
-                    cam.source.subUri -> "Small stream"
-                    else -> "OK to use as Large"
-                }
-                val desc = listOfNotNull(
-                    "${prof.width}x${prof.height}".takeIf { prof.width > 0 && prof.height > 0 },
-                    prof.encoding.takeIf { it.isNotEmpty() },
-                    "${prof.fps}fps".takeIf { prof.fps > 0 },
-                    "PTZ".takeIf { prof.ptz },
-                    role
-                ).joinToString("   |   ")
-                MenuRow("Profile: ${prof.name.ifEmpty { prof.token }}", desc) {
+            SectionCard {
+                MenuRow("Resolution", cam.quality.label, Modifier.focusRequester(first)) {
+                    val next = Quality.entries[(cam.quality.ordinal + 1) % Quality.entries.size]
                     clearSmallOnly(cam.id)
                     app.store.update { c ->
-                        c.copy(sources = c.sources.map { if (it.id == cam.source.id) it.copy(mainUri = p.uri) else it })
+                        c.copy(sources = c.sources.map {
+                            if (it.id != cam.source.id) it
+                            else it.copy(quality = if (next == Quality.AUTO) it.quality - cam.channel else it.quality + (cam.channel to next))
+                        })
                     }
-                    failed = false
-                    status = "Large stream set to ${prof.name.ifEmpty { prof.token }}"
+                }
+                MenuRow("Check stream resolution", if (checking) "Checking..." else "Probe Main and Sub") {
+                    checkAll()
+                }
+                val mainText = StreamCache.info[mainUri]?.summary()?.ifEmpty { null }
+                    ?: StreamCache.errors[mainUri]
+                    ?: "Not checked yet"
+                MenuRow("Main stream (Large)", mainText) { checkAll() }
+                val subText = if (sameStream) "Same as main stream"
+                else StreamCache.info[subUri]?.summary()?.ifEmpty { null }
+                    ?: StreamCache.errors[subUri]
+                    ?: "Not checked yet"
+                MenuRow("Sub stream (Small)", subText) { checkAll() }
+                MenuRow("Main address", maskCredentials(mainUri).ifEmpty { "Not set" }) {}
+                MenuRow("Sub address", if (sameStream) "Same as main address" else maskCredentials(subUri).ifEmpty { "Not set" }) {}
+            }
+            if (onvifProfiles.isNotEmpty()) {
+                SectionHeader("ONVIF profiles")
+                SectionCard {
+                    onvifProfiles.forEach { p ->
+                        val prof = p.profile
+                        val role = when (p.uri) {
+                            cam.source.mainUri -> "Large stream"
+                            cam.source.subUri -> "Small stream"
+                            else -> "Use as Large"
+                        }
+                        val desc = listOfNotNull(
+                            "${prof.width}x${prof.height}".takeIf { prof.width > 0 && prof.height > 0 },
+                            prof.encoding.takeIf { it.isNotEmpty() },
+                            "${prof.fps}fps".takeIf { prof.fps > 0 },
+                            "PTZ".takeIf { prof.ptz },
+                            role
+                        ).joinToString(" · ")
+                        MenuRow("Profile: ${prof.name.ifEmpty { prof.token }}", desc) {
+                            clearSmallOnly(cam.id)
+                            app.store.update { c ->
+                                c.copy(sources = c.sources.map { if (it.id == cam.source.id) it.copy(mainUri = p.uri) else it })
+                            }
+                            failed = false
+                            status = "Large stream set to ${prof.name.ifEmpty { prof.token }}"
+                        }
+                    }
                 }
             }
             val features = listOfNotNull(
                 "Channel ${cam.channel} of ${cam.source.channelCount}".takeIf { cam.source.brand.isNvr },
                 "PTZ: ${if (cam.hasPtz) "Yes" else "No"}",
                 "Playback: ${if (cam.playbackUri(LocalDateTime.now()) != null) "Yes" else "No"}"
-            ).joinToString("   |   ")
-            MenuRow("Camera features", features) {}
-            MenuRow("Edit source", "Change IP, login or stream address", opens = true) {
-                screen = Screen.Edit(cam.source, back = Screen.CameraDetails(cam.id, back))
+            ).joinToString(" · ")
+            SectionCard {
+                MenuRow("Camera features", features) {}
+                MenuRow("Edit source", "Change IP, login or stream address", opens = true) {
+                    screen = Screen.Edit(cam.source, back = Screen.CameraDetails(cam.id, back))
+                }
             }
         }
     }
@@ -327,49 +345,57 @@ class MainActivity : ComponentActivity() {
 
         Page("Settings", tab = Tab.SETTINGS, onTab = ::open) {
             SectionHeader("Cameras")
-            MenuRow("Sources", "${config.sources.size} added", Modifier.focusRequester(first), opens = true) { screen = Screen.Sources }
-            val picked = config.sources.sumOf { it.quality.count { (_, q) -> q != Quality.AUTO } }
-            MenuRow("Camera resolution", if (picked == 0) "All on Auto" else "$picked set by hand", opens = true) { screen = Screen.Resolution }
+            SectionCard {
+                MenuRow("Sources", "${config.sources.size} added", Modifier.focusRequester(first), opens = true) { screen = Screen.Sources }
+                val picked = config.sources.sumOf { it.quality.count { (_, q) -> q != Quality.AUTO } }
+                MenuRow("Camera resolution", if (picked == 0) "All on Auto" else "$picked custom", opens = true) { screen = Screen.Resolution }
+            }
             SectionHeader("Display")
-            MenuRow("Live tile cap", "${config.tileCap}   (lower it if tiles fail on this TV)") {
-                app.store.update { it.copy(tileCap = next(Layouts.ALL, it.tileCap)) }
-            }
-            MenuRow(
-                "Wall layout",
-                when (config.layout) { 1 -> "1 camera"; 2 -> "2 side by side"; 4 -> "2 x 2"; 6 -> "3 x 2"; else -> "3 x 3" }
-            ) {
-                app.store.update { it.copy(layout = next(Layouts.allowed(it.tileCap), it.layout)) }
-            }
-            MenuRow(
-                "Screen details",
-                if (config.detailsSeconds == 0) "Always shown in full screen and playback. OK to change"
-                else "Hide after ${config.detailsSeconds} seconds in full screen and playback. OK to change"
-            ) {
-                app.store.update { it.copy(detailsSeconds = next(DETAILS_SECONDS, it.detailsSeconds)) }
-            }
-            MenuRow("Focus color", "${config.focusColor.label}. OK to change") {
-                app.store.update { it.copy(focusColor = FocusColor.entries[(it.focusColor.ordinal + 1) % FocusColor.entries.size]) }
+            SectionCard {
+                MenuRow("Live tile cap", "${config.tileCap} tiles") {
+                    app.store.update { it.copy(tileCap = next(Layouts.ALL, it.tileCap)) }
+                }
+                MenuRow(
+                    "Wall layout",
+                    when (config.layout) { 1 -> "1 camera"; 2 -> "2 side by side"; 4 -> "2 x 2"; 6 -> "3 x 2"; else -> "3 x 3" }
+                ) {
+                    app.store.update { it.copy(layout = next(Layouts.allowed(it.tileCap), it.layout)) }
+                }
+                MenuRow(
+                    "Screen details",
+                    if (config.detailsSeconds == 0) "Always shown" else "Hide after ${config.detailsSeconds}s"
+                ) {
+                    app.store.update { it.copy(detailsSeconds = next(DETAILS_SECONDS, it.detailsSeconds)) }
+                }
+                MenuRow("Focus color", config.focusColor.label) {
+                    app.store.update { it.copy(focusColor = FocusColor.entries[(it.focusColor.ordinal + 1) % FocusColor.entries.size]) }
+                }
+                MenuRow("Overlay opacity", "${config.overlayOpacity}%") {
+                    app.store.update { it.copy(overlayOpacity = next(OVERLAY_OPACITIES, it.overlayOpacity)) }
+                }
             }
             SectionHeader("System")
             val found = update
-            MenuRow(
-                "App update",
-                updateStatus ?: if (found != null) "Version ${found.version} is ready. OK to install"
-                else "Version ${BuildConfig.VERSION_NAME}. OK to check"
-            ) {
-                scope.launch {
-                    if (found == null) {
-                        updateStatus = "Checking..."
-                        runCatching { app.updater.check() }
-                            .onSuccess {
-                                update = it
-                                updateStatus = if (it == null) "Version ${BuildConfig.VERSION_NAME} is the newest" else null
-                            }
-                            .onFailure { updateStatus = "Could not check: ${it.message}" }
-                    } else {
-                        runCatching { app.updater.install(found) { p -> updateStatus = "Downloading ${(p * 100).toInt()}%" } }
-                            .onSuccess { updateStatus = "Opening the installer..." }
-                            .onFailure { updateStatus = "Update failed: ${it.message}" }
+            SectionCard {
+                MenuRow(
+                    "App update",
+                    updateStatus ?: if (found != null) "v${found.version} ready · Update"
+                    else "v${BuildConfig.VERSION_NAME} · Check"
+                ) {
+                    scope.launch {
+                        if (found == null) {
+                            updateStatus = "Checking..."
+                            runCatching { app.updater.check() }
+                                .onSuccess {
+                                    update = it
+                                    updateStatus = if (it == null) "v${BuildConfig.VERSION_NAME} is up to date" else null
+                                }
+                                .onFailure { updateStatus = "Could not check: ${it.message}" }
+                        } else {
+                            runCatching { app.updater.install(found) { p -> updateStatus = "Downloading ${(p * 100).toInt()}%" } }
+                                .onSuccess { updateStatus = "Opening installer..." }
+                                .onFailure { updateStatus = "Update failed: ${it.message}" }
+                        }
                     }
                 }
             }

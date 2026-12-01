@@ -61,31 +61,38 @@ fun SourcesScreen(store: ConfigStore, onvif: OnvifClient, onEdit: (Source?) -> U
     LaunchedEffect(Unit) { first.requestFocus() }
 
     Page("Settings › Sources", status ?: "Logins stay on this TV", statusColor = if (status == null) TextMid else statusColor) {
-        MenuRow("Add an NVR or a camera", "Press OK", Modifier.focusRequester(first), opens = true) { onEdit(null) }
-        MenuRow("Find ONVIF cameras", if (searching) "Searching..." else "Press OK") {
-            if (searching) return@MenuRow
-            searching = true
-            scope.launch {
-                val good = Accent
-                val (text, color) = runCatching {
-                    val found = CameraDiscovery.probe(context)
-                    val added = newOnvifSources(found, store.config.sources, onvif)
-                    store.update { it.copy(sources = it.sources + added) }
-                    when {
-                        found.isEmpty() -> "No camera answered. Add it by IP address instead." to Warn
-                        added.isEmpty() -> "Found ${found.size}. All are already in the list." to good
-                        else -> "Found ${found.size}, added ${added.size}. Open one and enter its login. The others get the same login." to good
-                    }
-                }.getOrElse { "The search failed: ${it.message}" to Danger }
-                status = text
-                statusColor = color
-                searching = false
+        SectionCard {
+            MenuRow("Add an NVR or a camera", "Add", Modifier.focusRequester(first), opens = true) { onEdit(null) }
+            MenuRow("Find ONVIF cameras", if (searching) "Searching..." else "Scan") {
+                if (searching) return@MenuRow
+                searching = true
+                scope.launch {
+                    val good = Accent
+                    val (text, color) = runCatching {
+                        val found = CameraDiscovery.probe(context)
+                        val added = newOnvifSources(found, store.config.sources, onvif)
+                        store.update { it.copy(sources = it.sources + added) }
+                        when {
+                            found.isEmpty() -> "No camera answered - add it by IP address instead" to Warn
+                            added.isEmpty() -> "Found ${found.size} - all are already in the list" to good
+                            else -> "Found ${found.size}, added ${added.size}. Open one and enter its login so the rest share it" to good
+                        }
+                    }.getOrElse { "The search failed: ${it.message}" to Danger }
+                    status = text
+                    statusColor = color
+                    searching = false
+                }
             }
         }
         val sources = store.config.sources
-        if (sources.isNotEmpty()) TableHeader(SOURCE_COLUMNS, SOURCE_WEIGHTS)
-        sources.forEach { s ->
-            TableRow(listOf(s.name, s.brand.label, s.host, if (s.brand.isNvr) s.channelCount.toString() else "1"), SOURCE_WEIGHTS) { onEdit(s) }
+        if (sources.isNotEmpty()) {
+            SectionHeader("Configured sources")
+            SectionCard {
+                TableHeader(SOURCE_COLUMNS, SOURCE_WEIGHTS)
+                sources.forEach { s ->
+                    TableRow(listOf(s.name, s.brand.label, s.host, if (s.brand.isNvr) s.channelCount.toString() else "1"), SOURCE_WEIGHTS) { onEdit(s) }
+                }
+            }
         }
     }
 }
@@ -126,13 +133,13 @@ fun EditSourceScreen(initial: Source?, onvif: OnvifClient, onSave: (Source) -> U
                 val cleanSub = subUrl.trim().ifEmpty { url }
                 onSave(base.copy(host = hostOf(url), mainUri = url, subUri = cleanSub))
             }
-            host.isBlank() -> status = "Enter the IP address."
+            host.isBlank() -> status = "Enter the IP address"
             brand.isNvr -> {
                 val p = port.toIntOrNull()?.takeIf { it in 1..65535 }
                 val n = channels.toIntOrNull()?.takeIf { it in 1..MAX_CHANNELS }
                 when {
-                    p == null -> status = "The RTSP port must be a number from 1 to 65535."
-                    n == null -> status = "Channels must be a number from 1 to $MAX_CHANNELS."
+                    p == null -> status = "RTSP port must be 1 to 65535"
+                    n == null -> status = "Channels must be 1 to $MAX_CHANNELS"
                     else -> onSave(base.copy(rtspPort = p, channelCount = n))
                 }
             }
@@ -162,29 +169,33 @@ fun EditSourceScreen(initial: Source?, onvif: OnvifClient, onSave: (Source) -> U
         // Every status here but the wait for the camera is something the viewer must fix.
         statusColor = if (status == null || busy) TextMid else Warn
     ) {
-        MenuRow("Type", brand.label, Modifier.focusRequester(first)) {
-            brand = Brand.entries[(brand.ordinal + 1) % Brand.entries.size]
+        SectionCard {
+            MenuRow("Type", brand.label, Modifier.focusRequester(first)) {
+                brand = Brand.entries[(brand.ordinal + 1) % Brand.entries.size]
+            }
+            TextRow("Name", name) { name = it }
+            if (brand == Brand.RTSP) {
+                // A whole example in the exact format: changing a few characters beats typing it all.
+                TextRow(
+                    "RTSP address", url, keyboard = KeyboardType.Uri,
+                    start = "rtsp://${lan.ifEmpty { "192.168.1." }}200:554/chID=1&streamType=main"
+                ) { url = it }
+                TextRow("Small stream address (optional)", subUrl, keyboard = KeyboardType.Uri) { subUrl = it }
+            } else {
+                TextRow(if (brand == Brand.ONVIF) "IP address (add :port if not 80)" else "IP address", host, keyboard = KeyboardType.Uri, start = lan) { host = it }
+                if (brand.isNvr) TextRow("RTSP port", port, keyboard = KeyboardType.Number) { port = it }
+            }
+            // The login is put into an RTSP address when it plays, so it is never typed inside the address.
+            TextRow("Username", user) { user = it }
+            TextRow("Password", pass, password = true) { pass = it }
+            if (brand.isNvr) TextRow("Channels", channels, keyboard = KeyboardType.Number) { channels = it }
+            MenuRow("Save", if (busy) "Please wait..." else "Save") { if (!busy) save() }
         }
-        TextRow("Name", name) { name = it }
-        if (brand == Brand.RTSP) {
-            // A whole example in the exact format: changing a few characters beats typing it all.
-            TextRow(
-                "RTSP address", url, keyboard = KeyboardType.Uri,
-                start = "rtsp://${lan.ifEmpty { "192.168.1." }}200:554/chID=1&streamType=main"
-            ) { url = it }
-            TextRow("Small stream address (optional)", subUrl, keyboard = KeyboardType.Uri) { subUrl = it }
-        } else {
-            TextRow(if (brand == Brand.ONVIF) "IP address (add :port if not 80)" else "IP address", host, keyboard = KeyboardType.Uri, start = lan) { host = it }
-            if (brand.isNvr) TextRow("RTSP port", port, keyboard = KeyboardType.Number) { port = it }
-        }
-        // The login is put into an RTSP address when it plays, so it is never typed inside the address.
-        TextRow("Username", user) { user = it }
-        TextRow("Password", pass, password = true) { pass = it }
-        if (brand.isNvr) TextRow("Channels", channels, keyboard = KeyboardType.Number) { channels = it }
-        MenuRow("Save", if (busy) "Please wait..." else "Press OK") { if (!busy) save() }
         if (initial != null) {
-            MenuRow("Delete", if (confirmDelete) "Press OK again to delete" else "Press OK") {
-                if (confirmDelete) onDelete() else confirmDelete = true
+            SectionCard {
+                MenuRow("Delete", if (confirmDelete) "Press OK again to delete" else "Remove source") {
+                    if (confirmDelete) onDelete() else confirmDelete = true
+                }
             }
         }
     }

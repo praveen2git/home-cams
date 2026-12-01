@@ -81,7 +81,7 @@ class SourceTest {
     fun config_roundTripAndBadInput() {
         val config = Config(
             listOf(nvr.copy(quality = mapOf(2 to Quality.HIGH, 3 to Quality.LOW)), Source("c1", "Door", Brand.ONVIF, "h", onvifXaddr = "http://h/onvif", mainUri = "rtsp://h/m", subUri = "rtsp://h/s", ptzXaddr = "http://h/ptz", ptzToken = "P1")),
-            tileCap = 9, layout = 6, detailsSeconds = 10, focusColor = FocusColor.CYAN
+            tileCap = 9, layout = 6, detailsSeconds = 10, focusColor = FocusColor.CYAN, overlayOpacity = 40
         )
         assertEquals(config, ConfigJson.read(ConfigJson.write(config)))
         // A focus colour from another version loads as the default.
@@ -110,9 +110,11 @@ class SourceTest {
         assertEquals(Config(tileCap = 4, layout = 4), Config(tileCap = 4, layout = 9).fixed())
         assertEquals(Config(tileCap = 6, layout = 6), Config(tileCap = 7, layout = 6).fixed())
         assertEquals(Config(tileCap = 1, layout = 1), Config(tileCap = 0, layout = 0).fixed())
-        // A hide time that is not one of the choices goes back to the default.
+        // A hide time or overlay opacity that is not one of the choices goes back to the default.
         assertEquals(5, Config(detailsSeconds = 7).fixed().detailsSeconds)
         assertEquals(0, Config(detailsSeconds = 0).fixed().detailsSeconds)
+        assertEquals(60, Config(overlayOpacity = 75).fixed().overlayOpacity)
+        assertEquals(40, Config(overlayOpacity = 40).fixed().overlayOpacity)
         assertEquals(listOf(1, 2, 2, 3, 3), Layouts.ALL.map { Layouts.columns(it) })
     }
 
